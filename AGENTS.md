@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Tables `locales`, `clientes`, `avisos` have RLS on with no policies: the browser never queries them. All reads/writes go through server functions in `src/lib/dojo.functions.ts` → `src/lib/dojo.server.ts` (service-role client). Why: there are no user accounts, so access is proven per call (student pass UUID, owner PIN token, master-key token).
+- Owner/admin sessions are HMAC-signed tokens (`SESSION_SECRET`) kept in sessionStorage and passed to every server function; never trust client state for access. Master key lives in the `ADMIN_MASTER_KEY` secret.
+- Every owner action must filter by the token's `local_id`; the student update whitelists its editable fields. Why: one local must never touch another's rows.
+- Business rules (plan status, stamps, cycle reset, payment, streaks) are pure functions in `src/lib/reglas.ts`, tested in `src/test/reglas.test.ts`; server code calls them rather than re-deriving. Dates are `YYYY-MM-DD` strings in America/Santiago.
+- Server functions return `Res` unions (`{ok:true,...}` | `{ok:false,error,sesion?}`) instead of throwing, so the UI can show the message and log out on expired sessions.
+- `/pase`, `/recepcion` and `/admin-master` must not link to each other, except admin → recepción. UI copy is Spanish.

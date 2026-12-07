@@ -1,0 +1,16 @@
+{
+  "name": "EYEXEL artes marciales",
+  "short_name": "EYEXEL",
+  "description": "Pase de alumno, sellos de asistencia y beneficios.",
+  "start_url": "/pase",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f5f8",
+  "theme_color": "#23241c",
+  "lang": "es",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -10,33 +10,73 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminMasterRouteImport } from './routes/admin-master'
+import { Route as RecepcionRouteImport } from './routes/recepcion'
+import { Route as PaseIndexRouteImport } from './routes/pase.index'
+import { Route as PaseIdRouteImport } from './routes/pase.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminMasterRoute = AdminMasterRouteImport.update({
+  id: '/admin-master',
+  path: '/admin-master',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecepcionRoute = RecepcionRouteImport.update({
+  id: '/recepcion',
+  path: '/recepcion',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaseIndexRoute = PaseIndexRouteImport.update({
+  id: '/pase/',
+  path: '/pase/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaseIdRoute = PaseIdRouteImport.update({
+  id: '/pase/$id',
+  path: '/pase/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin-master': typeof AdminMasterRoute
+  '/recepcion': typeof RecepcionRoute
+  '/pase/$id': typeof PaseIdRoute
+  '/pase/': typeof PaseIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin-master': typeof AdminMasterRoute
+  '/recepcion': typeof RecepcionRoute
+  '/pase/$id': typeof PaseIdRoute
+  '/pase': typeof PaseIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin-master': typeof AdminMasterRoute
+  '/recepcion': typeof RecepcionRoute
+  '/pase/$id': typeof PaseIdRoute
+  '/pase/': typeof PaseIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/admin-master' | '/recepcion' | '/pase/$id' | '/pase/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/admin-master' | '/recepcion' | '/pase/$id' | '/pase'
+  id: '__root__' | '/' | '/admin-master' | '/recepcion' | '/pase/$id' | '/pase/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminMasterRoute: typeof AdminMasterRoute
+  RecepcionRoute: typeof RecepcionRoute
+  PaseIdRoute: typeof PaseIdRoute
+  PaseIndexRoute: typeof PaseIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +88,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin-master': {
+      id: '/admin-master'
+      path: '/admin-master'
+      fullPath: '/admin-master'
+      preLoaderRoute: typeof AdminMasterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recepcion': {
+      id: '/recepcion'
+      path: '/recepcion'
+      fullPath: '/recepcion'
+      preLoaderRoute: typeof RecepcionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pase/': {
+      id: '/pase/'
+      path: '/pase'
+      fullPath: '/pase/'
+      preLoaderRoute: typeof PaseIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pase/$id': {
+      id: '/pase/$id'
+      path: '/pase/$id'
+      fullPath: '/pase/$id'
+      preLoaderRoute: typeof PaseIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminMasterRoute: AdminMasterRoute,
+  RecepcionRoute: RecepcionRoute,
+  PaseIdRoute: PaseIdRoute,
+  PaseIndexRoute: PaseIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
