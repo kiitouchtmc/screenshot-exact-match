@@ -111,46 +111,77 @@ function TarjetaPase({ local, cliente }: { local: LocalVista; cliente: ClienteVi
   return (
     <section
       aria-label="Pase de Alumno"
-      className="rounded-3xl p-5 text-pase-foreground"
+      className="relative mx-auto w-full max-w-sm overflow-hidden rounded-[2rem] border border-gold-deep/70 text-pase-foreground"
       style={{ backgroundImage: "var(--gradient-pase)", boxShadow: "var(--shadow-pase)" }}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Emblema src={local.logo_url} className="size-14 ring-0" />
+      <div aria-hidden className="textura-jaula pointer-events-none absolute inset-0" />
+      <svg aria-hidden viewBox="0 0 100 100" className="pointer-events-none absolute -right-16 top-24 size-72 text-gold/10" fill="none" stroke="currentColor">
+        <polygon points="30,4 70,4 96,30 96,70 70,96 30,96 4,70 4,30" strokeWidth="1.5" />
+        <polygon points="34,14 66,14 86,34 86,66 66,86 34,86 14,66 14,34" strokeWidth="0.75" />
+      </svg>
+
+      <div className="relative">
+        <div className="h-1.5" style={{ backgroundImage: "var(--gradient-gold)" }} />
+
+        <header className="px-5 pt-5 text-center">
+          <Emblema src={local.logo_url} className="mx-auto size-20" />
+          <p className="mt-3 font-display text-2xl font-bold uppercase leading-none tracking-wide text-gold">{local.nombre}</p>
+          <p className="mt-1.5 text-[0.7rem] font-semibold uppercase tracking-[0.3em] text-pase-muted">{local.rubro === "dojo" ? "Pase de Alumno · MMA y Boxeo" : "Pase de Alumno"}</p>
+        </header>
+
+        <div className="mt-5 px-5">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+            <div className="min-w-0">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-widest text-gold-deep">Alumno</p>
+              <h1 className="truncate text-3xl font-bold leading-tight text-pase-foreground">{cliente.nombre}</h1>
+              <p className="truncate text-sm text-pase-muted">{cliente.disciplina_o_nota || "Alumno"}</p>
+            </div>
+            {local.requiere_mensualidad && <EstadoBadge estado={cliente.estado} />}
+          </div>
+
+          {local.requiere_mensualidad && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-pase-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarClock className="size-4 text-gold" />
+                Vence: <strong className="text-pase-foreground">{formatoFecha(cliente.fecha_vencimiento_plan)}</strong>
+              </span>
+              {textoPlan && <span className={cliente.estado === "vencido" ? "font-semibold text-destructive" : "font-semibold text-gold"}>{textoPlan}</span>}
+            </div>
+          )}
+        </div>
+
+        {/* Corte de pase: muescas laterales y línea punteada */}
+        <div aria-hidden className="relative my-5 flex items-center">
+          <span className="-ml-3 size-6 shrink-0 rounded-full border border-gold-deep/70 bg-background" />
+          <span className="grow border-t border-dashed border-gold-deep/50" />
+          <span className="-mr-3 size-6 shrink-0 rounded-full border border-gold-deep/70 bg-background" />
+        </div>
+
+        <div className="px-5">
+          <div className="mb-3 flex items-baseline justify-between">
+            <p className="text-sm font-semibold uppercase tracking-widest text-pase-muted">Sellos</p>
+            <p className="font-display text-3xl font-bold leading-none text-gold">
+              {cliente.sellos_actuales} <span className="text-lg text-pase-muted">/ {local.meta_sellos}</span>
+            </p>
+          </div>
+          <Sellos actuales={cliente.sellos_actuales} meta={local.meta_sellos} logo={local.logo_url} />
+        </div>
+
+        <div className="mt-5 flex items-center gap-3 border-t border-gold-deep/30 bg-pase/60 px-5 py-4">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-gold-deep/60 text-gold">
+            {completa ? <Trophy className="size-5" /> : <Gift className="size-5" />}
+          </span>
           <div className="min-w-0">
-            <p className="truncate font-display text-lg font-bold uppercase leading-tight">{local.nombre}</p>
-            <p className="text-xs uppercase tracking-widest text-pase-muted">Pase de Alumno</p>
+            <p className="font-semibold text-gold">
+              {completa
+                ? "¡Tarjeta completa! Pide tu beneficio en recepción."
+                : `Te faltan ${local.meta_sellos - cliente.sellos_actuales} para tu próximo beneficio`}
+            </p>
+            <p className="text-xs text-pase-muted">
+              Recompensas canjeadas: <strong className="text-pase-foreground">{cliente.recompensas_canjeadas}</strong>
+            </p>
           </div>
         </div>
-        {local.requiere_mensualidad && <EstadoBadge estado={cliente.estado} />}
-      </div>
-
-      <h1 className="mt-5 truncate text-3xl font-bold leading-none">{cliente.nombre}</h1>
-      <p className="mt-1 text-sm text-pase-muted">{cliente.disciplina_o_nota || "Alumno"}</p>
-
-      {local.requiere_mensualidad && (
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          <span className="inline-flex items-center gap-1.5">
-            <CalendarClock className="size-4 text-gold" />
-            Vence: <strong>{formatoFecha(cliente.fecha_vencimiento_plan)}</strong>
-          </span>
-          {textoPlan && <span className={cliente.estado === "vencido" ? "font-semibold text-destructive-foreground" : "font-semibold text-gold"}>{textoPlan}</span>}
-        </div>
-      )}
-
-      <div className="mt-5 rounded-2xl border border-pase-muted/25 p-4">
-        <div className="mb-3 flex items-baseline justify-between">
-          <p className="text-sm font-semibold uppercase tracking-wide">Sellos</p>
-          <p className="font-display text-2xl font-bold text-gold">
-            {cliente.sellos_actuales} / {local.meta_sellos}
-          </p>
-        </div>
-        <Sellos actuales={cliente.sellos_actuales} meta={local.meta_sellos} oscuro />
-        <p className="mt-3 text-sm text-pase-muted">
-          {completa
-            ? "¡Tarjeta completa! Pide tu beneficio en recepción."
-            : `Te faltan ${local.meta_sellos - cliente.sellos_actuales} para tu próximo beneficio.`}
-        </p>
       </div>
     </section>
   );
@@ -172,7 +203,7 @@ function Progreso({ cliente, meta }: { cliente: ClienteVista; meta: number }) {
 function Dato({ icono, valor, texto }: { icono: React.ReactNode; valor: string; texto: string }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-3">
-      <span className="text-muted-foreground">{icono}</span>
+      <span className="text-gold">{icono}</span>
       <p className="mt-1 font-display text-3xl font-bold leading-none">{valor}</p>
       <p className="mt-1 text-xs leading-tight text-muted-foreground">{texto}</p>
     </div>

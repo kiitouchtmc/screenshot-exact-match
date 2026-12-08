@@ -84,7 +84,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "EYEXEL artes marciales" },
       { name: "description", content: "Pase de alumno, sellos de asistencia y beneficios de EYEXEL artes marciales." },
-      { name: "theme-color", content: "#23241c" },
+      { name: "theme-color", content: "#09090b" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-title", content: "EYEXEL" },
       { property: "og:title", content: "EYEXEL artes marciales" },
@@ -135,7 +135,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
-      <Toaster position="top-center" richColors />
+      <Toaster position="top-center" richColors theme="dark" />
     </QueryClientProvider>
   );
 }

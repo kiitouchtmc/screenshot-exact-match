@@ -461,7 +461,7 @@ function SellosCredencial({ token, local, clientes, run, ocupado }: PropsTab) {
                   <p className="mb-2 text-sm font-semibold">
                     Sellos: {c.sellos_actuales} / {local.meta_sellos}
                   </p>
-                  <Sellos actuales={c.sellos_actuales} meta={local.meta_sellos} />
+                  <Sellos actuales={c.sellos_actuales} meta={local.meta_sellos} logo={local.logo_url} />
                 </div>
                 <Button size="lg" className={cn("h-16 w-full text-xl font-bold", VERDE)} disabled={ocupado || completa || c.sello_semana} onClick={() => run(sellar({ data: { token, clienteId: c.id } }), "Sello sumado")}>
                   <Stamp className="size-6" /> +1 Sello / Asistencia
