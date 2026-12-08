@@ -158,17 +158,8 @@ function TarjetaPase({ local, cliente }: { local: LocalVista; cliente: ClienteVi
 
 function Progreso({ cliente, meta }: { cliente: ClienteVista; meta: number }) {
   return (
-    <section className="grid grid-cols-3 gap-3">
-      <Dato icono={<Flame className="size-5" />} valor={String(cliente.racha_semanal)} texto="Asistencias esta semana" />
-      <div className="rounded-2xl border border-border bg-card p-3">
-        <Trophy className="size-5 text-muted-foreground" />
-        <div className="mt-2 flex gap-1" role="img" aria-label={`Reto de 3 semanas: ${cliente.reto_3_semanas_progreso} de 3`}>
-          {[0, 1, 2].map((i) => (
-            <span key={i} className={`h-2.5 flex-1 rounded-full ${i < cliente.reto_3_semanas_progreso ? "bg-gold" : "bg-muted"}`} />
-          ))}
-        </div>
-        <p className="mt-2 text-xs leading-tight text-muted-foreground">Reto 3 semanas seguidas</p>
-      </div>
+    <section className="grid grid-cols-2 gap-3">
+      <Dato icono={<Flame className="size-5" />} valor={cliente.sello_semana ? "Listo" : "Pendiente"} texto="Sello de esta semana (1 por semana)" />
       <Dato
         icono={<Gift className="size-5" />}
         valor={String(cliente.recompensas_canjeadas)}

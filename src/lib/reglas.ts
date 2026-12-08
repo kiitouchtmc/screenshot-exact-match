@@ -12,6 +12,8 @@ export const CUPOS_ACTIVOS = 150;
 export const DIAS_PAGO = 30;
 export const DIAS_AVISO_VENCIMIENTO = 5;
 export const DIAS_ABANDONO = 10;
+/** Plazo por defecto para reiniciar la tarjeta de sellos: 2 meses. */
+export const DIAS_REINICIO_DEFECTO = 60;
 export const DISCIPLINAS = ["Boxeo", "MMA", "Artes Marciales", "Mini Gym"] as const;
 export const BENEFICIOS = [
   "Pase invitado para traer un amigo",
@@ -119,35 +121,26 @@ export type CambiosCliente = Partial<
 
 export type ResultadoRegla =
   | { ok: true; cambios: CambiosCliente }
-  | { ok: false; motivo: "vencido" | "tarjeta_completa" | "tarjeta_incompleta" | "reto_incompleto" };
+  | { ok: false; motivo: "vencido" | "tarjeta_completa" | "tarjeta_incompleta" | "sello_semanal" };
 
-/** +1 sello por asistencia. Bloqueado con plan vencido o tarjeta completa sin canjear. */
+/** ¿Ya recibió su sello en la semana (lunes a domingo) de `hoy`? */
+export function selloEstaSemana(ultimaAsistencia: string | null, hoy: string): boolean {
+  return !!ultimaAsistencia && lunesDe(ultimaAsistencia) === lunesDe(hoy);
+}
+
+/** +1 sello por asistencia, máximo uno por semana. Bloqueado con plan vencido o tarjeta completa sin canjear. */
 export function aplicarAsistencia(local: LocalReglas, cliente: ClienteReglas, hoy: string): ResultadoRegla {
   if (calcularEstadoPlan(local, cliente, hoy) === "vencido") return { ok: false, motivo: "vencido" };
   const expirado = cicloExpirado(local, cliente, hoy);
   const sellos = expirado ? 0 : cliente.sellos_actuales;
   if (sellos >= local.meta_sellos) return { ok: false, motivo: "tarjeta_completa" };
-
-  const lunesHoy = lunesDe(hoy);
-  const lunesUltima = cliente.ultima_asistencia ? lunesDe(cliente.ultima_asistencia) : null;
-  let racha = cliente.racha_semanal;
-  let reto = cliente.reto_3_semanas_progreso;
-  if (lunesUltima === lunesHoy) {
-    racha += 1;
-  } else {
-    racha = 1;
-    if (reto < 3) {
-      const semanaSeguida = lunesUltima !== null && diasEntre(lunesUltima, lunesHoy) === 7;
-      reto = semanaSeguida ? reto + 1 : 1;
-    }
-  }
+  if (selloEstaSemana(cliente.ultima_asistencia, hoy)) return { ok: false, motivo: "sello_semanal" };
   return {
     ok: true,
     cambios: {
       sellos_actuales: sellos + 1,
       fecha_inicio_ciclo_sellos: sellos === 0 || !cliente.fecha_inicio_ciclo_sellos ? hoy : cliente.fecha_inicio_ciclo_sellos,
-      racha_semanal: racha,
-      reto_3_semanas_progreso: reto,
+      racha_semanal: 1,
       ultima_asistencia: hoy,
     },
   };
@@ -163,22 +156,6 @@ export function aplicarCanje(local: LocalReglas, cliente: ClienteReglas, hoy: st
       sellos_actuales: 0,
       fecha_inicio_ciclo_sellos: null,
       recompensas_canjeadas: cliente.recompensas_canjeadas + 1,
-    },
-  };
-}
-
-/** Bono del reto: +1 sello al completar 3 semanas seguidas; reinicia el reto. */
-export function aplicarBonoReto(local: LocalReglas, cliente: ClienteReglas, hoy: string): ResultadoRegla {
-  if (calcularEstadoPlan(local, cliente, hoy) === "vencido") return { ok: false, motivo: "vencido" };
-  if (cliente.reto_3_semanas_progreso < 3) return { ok: false, motivo: "reto_incompleto" };
-  const sellos = sellosVigentes(local, cliente, hoy);
-  if (sellos >= local.meta_sellos) return { ok: false, motivo: "tarjeta_completa" };
-  return {
-    ok: true,
-    cambios: {
-      sellos_actuales: sellos + 1,
-      fecha_inicio_ciclo_sellos: sellos === 0 || !cliente.fecha_inicio_ciclo_sellos ? hoy : cliente.fecha_inicio_ciclo_sellos,
-      reto_3_semanas_progreso: 0,
     },
   };
 }
@@ -215,6 +192,7 @@ export interface ClienteVista {
   reto_3_semanas_progreso: number;
   recompensas_canjeadas: number;
   ultima_asistencia: string | null;
+  sello_semana: boolean;
   cumple_hoy: boolean;
 }
 

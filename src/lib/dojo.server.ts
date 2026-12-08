@@ -4,8 +4,8 @@ import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import type { Database } from "@/integrations/supabase/types";
 import {
   aplicarAsistencia,
-  aplicarBonoReto,
   aplicarCanje,
+  selloEstaSemana,
   calcularEstadoPlan,
   cicloExpirado,
   CUPOS_ACTIVOS,
@@ -107,6 +107,7 @@ function clienteVista(c: ClienteRow, l: LocalRow, hoy: string): ClienteVista {
     reto_3_semanas_progreso: c.reto_3_semanas_progreso,
     recompensas_canjeadas: c.recompensas_canjeadas,
     ultima_asistencia: c.ultima_asistencia,
+    sello_semana: selloEstaSemana(c.ultima_asistencia, hoy),
     cumple_hoy: esCumpleanos(c.fecha_nacimiento, hoy),
   };
 }
@@ -229,7 +230,7 @@ const MOTIVOS: Record<Extract<ResultadoRegla, { ok: false }>["motivo"], string> 
   vencido: "Plan vencido — Regularizar pago para continuar entrenando",
   tarjeta_completa: "La tarjeta ya está completa: canjea el beneficio primero",
   tarjeta_incompleta: "Aún faltan sellos para canjear",
-  reto_incompleto: "El reto de 3 semanas aún no está completo",
+  sello_semanal: "Este alumno ya tiene su sello de esta semana (máximo 1 por semana)",
 };
 
 async function aviso(l: LocalRow, clienteId: string, tipo: string, texto: string) {
@@ -264,8 +265,6 @@ async function aplicar(token: string, clienteId: string, regla: Regla, despues?:
 }
 
 export const sumarSello = (token: string, clienteId: string) => aplicar(token, clienteId, aplicarAsistencia);
-export const bonoReto = (token: string, clienteId: string) =>
-  aplicar(token, clienteId, aplicarBonoReto, (l) => aviso(l, clienteId, "bono", "¡Completaste el reto de 3 semanas seguidas! Ganaste un sello extra."));
 export const canjear = (token: string, clienteId: string, beneficio: string) =>
   aplicar(token, clienteId, aplicarCanje, (l) => aviso(l, clienteId, "canje", `Canjeaste tu beneficio: ${beneficio}. ¡Tu tarjeta vuelve a empezar!`));
 

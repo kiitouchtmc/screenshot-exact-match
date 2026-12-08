@@ -50,10 +50,6 @@ export const sumarSello = createServerFn({ method: "POST" })
   .inputValidator((d) => conCliente.parse(d))
   .handler(({ data }) => dojo.sumarSello(data.token, data.clienteId));
 
-export const bonoReto = createServerFn({ method: "POST" })
-  .inputValidator((d) => conCliente.parse(d))
-  .handler(({ data }) => dojo.bonoReto(data.token, data.clienteId));
-
 export const canjear = createServerFn({ method: "POST" })
   .inputValidator((d) => conCliente.extend({ beneficio: texto(120).min(2) }).parse(d))
   .handler(({ data }) => dojo.canjear(data.token, data.clienteId, data.beneficio));

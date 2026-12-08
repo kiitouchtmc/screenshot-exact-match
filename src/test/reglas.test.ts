@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   aplicarAsistencia,
-  aplicarBonoReto,
   aplicarCanje,
   calcularEstadoPlan,
   cicloExpirado,
@@ -82,20 +81,18 @@ describe("sellos", () => {
   });
 });
 
-describe("racha y reto de 3 semanas", () => {
-  it("semana seguida avanza el reto; misma semana suma racha", () => {
-    const r1 = aplicarAsistencia(dojo, base, hoy); // última fue la semana anterior
-    expect(r1.ok && r1.cambios).toMatchObject({ racha_semanal: 1, reto_3_semanas_progreso: 2 });
-    const r2 = aplicarAsistencia(dojo, { ...base, ultima_asistencia: hoy }, "2026-12-09");
-    expect(r2.ok && r2.cambios).toMatchObject({ racha_semanal: 2, reto_3_semanas_progreso: 1 });
+describe("un sello por semana", () => {
+  it("no suma un segundo sello en la misma semana", () => {
+    expect(aplicarAsistencia(dojo, { ...base, ultima_asistencia: hoy }, "2026-12-09")).toEqual({ ok: false, motivo: "sello_semanal" });
+    expect(aplicarAsistencia(dojo, { ...base, ultima_asistencia: hoy }, "2026-12-13")).toEqual({ ok: false, motivo: "sello_semanal" });
   });
-  it("saltarse una semana reinicia el reto", () => {
-    const r = aplicarAsistencia(dojo, { ...base, reto_3_semanas_progreso: 2, ultima_asistencia: "2026-11-20" }, hoy);
-    expect(r.ok && r.cambios.reto_3_semanas_progreso).toBe(1);
+  it("vuelve a sumar desde el lunes siguiente", () => {
+    const r = aplicarAsistencia(dojo, { ...base, ultima_asistencia: hoy }, "2026-12-14");
+    expect(r.ok && r.cambios.sellos_actuales).toBe(3);
   });
-  it("el bono requiere 3 semanas y da +1 sello", () => {
-    expect(aplicarBonoReto(dojo, base, hoy)).toEqual({ ok: false, motivo: "reto_incompleto" });
-    const r = aplicarBonoReto(dojo, { ...base, reto_3_semanas_progreso: 3 }, hoy);
-    expect(r.ok && r.cambios).toMatchObject({ sellos_actuales: 3, reto_3_semanas_progreso: 0 });
+  it("la tarjeta se reinicia a los 2 meses sin completar", () => {
+    const dosMeses: LocalReglas = { ...dojo, dias_expiracion_ciclo: 60 };
+    expect(cicloExpirado(dosMeses, { sellos_actuales: 4, fecha_inicio_ciclo_sellos: "2026-10-08" }, hoy)).toBe(false);
+    expect(cicloExpirado(dosMeses, { sellos_actuales: 4, fecha_inicio_ciclo_sellos: "2026-10-07" }, hoy)).toBe(true);
   });
 });

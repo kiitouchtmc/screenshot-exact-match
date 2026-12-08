@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Cake, Copy, Gift, HeartHandshake, LogOut, Plus, Radar, Search, Stamp, Trophy } from "lucide-react";
+import { AlertTriangle, Cake, Copy, Gift, HeartHandshake, LogOut, Plus, Radar, Search, Stamp } from "lucide-react";
 import { toast } from "sonner";
 import { Emblema, EstadoBadge, PantallaCentral, Sellos } from "@/components/dojo";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAcciones } from "@/hooks/use-acciones";
 import { useSesion } from "@/hooks/use-sesion";
 import {
-  bonoReto,
   canjear,
   enviarAviso,
   getRecepcion,
@@ -298,8 +297,7 @@ function AlumnosPagos({ token, local, clientes, hoy, cupos, run, ocupado }: Prop
               )}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                 <Campo t="Sellos actuales" v={`${ficha.sellos_actuales} / ${local.meta_sellos}`} />
-                <Campo t="Reto 3 semanas" v={`${ficha.reto_3_semanas_progreso} / 3`} />
-                <Campo t="Asistencias esta semana" v={String(ficha.racha_semanal)} />
+                <Campo t="Sello de esta semana" v={ficha.sello_semana ? "Entregado" : "Pendiente"} />
                 <Campo t="Última asistencia" v={formatoFecha(ficha.ultima_asistencia)} />
                 <Campo t="Teléfono" v={ficha.telefono || "—"} />
                 <Campo t="Cumpleaños" v={formatoFecha(ficha.fecha_nacimiento)} />
@@ -420,7 +418,6 @@ function SellosCredencial({ token, local, clientes, run, ocupado }: PropsTab) {
   const [id, setId] = useState<string | null>(null);
   const [beneficio, setBeneficio] = useState<string>(BENEFICIOS[0]);
   const sellar = useServerFn(sumarSello);
-  const bono = useServerFn(bonoReto);
   const canje = useServerFn(canjear);
 
   const c = clientes.find((x) => x.id === id) ?? null;
@@ -466,19 +463,12 @@ function SellosCredencial({ token, local, clientes, run, ocupado }: PropsTab) {
                   </p>
                   <Sellos actuales={c.sellos_actuales} meta={local.meta_sellos} />
                 </div>
-                <Button size="lg" className={cn("h-16 w-full text-xl font-bold", VERDE)} disabled={ocupado || completa} onClick={() => run(sellar({ data: { token, clienteId: c.id } }), "Sello sumado")}>
+                <Button size="lg" className={cn("h-16 w-full text-xl font-bold", VERDE)} disabled={ocupado || completa || c.sello_semana} onClick={() => run(sellar({ data: { token, clienteId: c.id } }), "Sello sumado")}>
                   <Stamp className="size-6" /> +1 Sello / Asistencia
                 </Button>
                 {completa && <p className="text-sm font-medium">Tarjeta completa: canjea el beneficio para volver a empezar.</p>}
 
-                <div className="rounded-xl bg-muted p-4">
-                  <p className="text-sm">
-                    Asistencias esta semana: <strong>{c.racha_semanal}</strong> · Reto 3 semanas: <strong>{c.reto_3_semanas_progreso} / 3</strong>
-                  </p>
-                  <Button size="lg" variant="outline" className="mt-3 h-12 w-full bg-card text-base font-bold" disabled={ocupado || c.reto_3_semanas_progreso < 3 || completa} onClick={() => run(bono({ data: { token, clienteId: c.id } }), "Bono entregado: +1 sello")}>
-                    <Trophy /> Bono reto 3 semanas (+1 sello)
-                  </Button>
-                </div>
+                {c.sello_semana && !completa && <p className="text-sm font-medium">Ya tiene su sello de esta semana. Podrá sumar otro desde el lunes (máximo 1 por semana).</p>}
 
                 <div className="space-y-2 rounded-xl border border-border p-4">
                   <Label htmlFor="beneficio">Beneficio a canjear</Label>

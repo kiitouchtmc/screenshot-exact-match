@@ -21,7 +21,8 @@ import {
   loginAdmin,
 } from "@/lib/dojo.functions";
 import type { LocalAdmin } from "@/lib/dojo.server";
-import { DIAS_EXPIRACION, METAS_SELLOS, RUBROS, formatoFecha, type ClienteVista, type Res } from "@/lib/reglas";
+import { DIAS_EXPIRACION,
+  DIAS_REINICIO_DEFECTO, METAS_SELLOS, RUBROS, formatoFecha, type ClienteVista, type Res } from "@/lib/reglas";
 
 export const Route = createFileRoute("/admin-master")({
   head: () => ({
@@ -208,7 +209,7 @@ function LocalDialog({ local, token, cerrar, run, ocupado }: { local: LocalAdmin
     logo_url: local?.logo_url ?? "",
     rubro: local?.rubro ?? "dojo",
     meta_sellos: String(local?.meta_sellos ?? 8),
-    dias_expiracion_ciclo: local?.dias_expiracion_ciclo ? String(local.dias_expiracion_ciclo) : "",
+    dias_expiracion_ciclo: local ? (local.dias_expiracion_ciclo ? String(local.dias_expiracion_ciclo) : "") : String(DIAS_REINICIO_DEFECTO),
     requiere_mensualidad: local?.requiere_mensualidad ?? true,
     pin_dueno: local?.pin_dueno ?? "",
     color_primario: local?.color_primario ?? "",
