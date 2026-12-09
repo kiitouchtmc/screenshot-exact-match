@@ -133,7 +133,7 @@ function Panel({ token, salir }: { token: string; salir: () => void }) {
           <div className="flex min-w-0 items-center gap-3">
             <Emblema src={local.logo_url} className="size-11" />
             <div className="min-w-0">
-              <p className="truncate font-display text-xl font-bold uppercase leading-none">{local.nombre}</p>
+              <p className="truncate font-display text-xl font-bold uppercase leading-none text-gold">{local.nombre}</p>
               <p className="text-sm text-muted-foreground">Modo Operación · Recepción</p>
             </div>
           </div>

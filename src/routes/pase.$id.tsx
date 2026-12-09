@@ -77,7 +77,7 @@ function PasePage() {
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
           <Emblema src={local.logo_url} className="size-11" />
           <div className="min-w-0">
-            <p className="truncate font-display text-xl font-bold uppercase leading-none">{local.nombre}</p>
+            <p className="truncate font-display text-xl font-bold uppercase leading-none text-gold">{local.nombre}</p>
             <p className="text-sm text-muted-foreground">Mi Pase</p>
           </div>
         </div>
