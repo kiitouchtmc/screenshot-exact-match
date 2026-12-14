@@ -110,20 +110,21 @@ function AccesoPin({ slug, onEntrar }: { slug: string; onEntrar: (t: string) => 
 
 function Panel({ token, salir }: { token: string; salir: () => void }) {
   const cargar = useServerFn(getRecepcion);
-  const { data, isError } = useQuery({
+  const { data, isError, error } = useQuery({
     queryKey: ["recepcion", token],
     queryFn: () => cargar({ data: { token } }),
     refetchInterval: 10_000,
   });
   const { run, ocupado } = useAcciones("recepcion", salir);
 
-  const sesionVencida = data?.ok === false;
+  const sesionVencida = data?.ok === false && data.sesion === true;
   useEffect(() => {
     if (sesionVencida) salir();
   }, [sesionVencida, salir]);
 
-  if (isError) return <p className="p-8 text-center text-muted-foreground">No se pudieron cargar los datos. Revisa tu conexión.</p>;
-  if (!data?.ok) return <p className="p-8 text-center text-muted-foreground">Cargando…</p>;
+  if (isError) return <p role="alert" className="mx-auto max-w-3xl break-words p-8 text-center text-destructive">{error instanceof Error ? error.message : "No se pudieron cargar los datos desde Supabase."}</p>;
+  if (!data) return <p className="p-8 text-center text-muted-foreground">Consultando Supabase…</p>;
+  if (!data.ok) return <p role="alert" className="mx-auto max-w-3xl break-words p-8 text-center text-destructive">{data.error}</p>;
   const { local, clientes, hoy, cupos } = data;
 
   return (

@@ -1,7 +1,6 @@
-// Acceso a datos del sistema de fidelidad. Solo servidor: usa el cliente con privilegios,
-// así que cada función comprueba primero quién llama (enlace del alumno, PIN o clave maestra).
-import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
-import type { Database } from "@/integrations/supabase/types";
+// Acceso directo y obligatorio al Supabase externo del dueño. No hay datos ficticios
+// ni respaldo local: cualquier fallo de red, tabla o permiso se devuelve para mostrarlo.
+import { supabaseExterno } from "./supabase-externo";
 import {
   aplicarAsistencia,
   aplicarCanje,
@@ -25,14 +24,62 @@ import {
   type ResultadoRegla,
 } from "./reglas";
 
-type LocalRow = Database["public"]["Tables"]["locales"]["Row"];
-type ClienteRow = Database["public"]["Tables"]["clientes"]["Row"];
+export interface NegocioRow {
+  id: string;
+  nombre: string;
+  slug: string;
+  logo_url: string | null;
+  rubro: string;
+  meta_sellos: number;
+  dias_expiracion_ciclo: number | null;
+  requiere_mensualidad: boolean;
+  combates_habilitados: boolean;
+  bienvenida_habilitada: boolean;
+  mensaje_lunes: string;
+  pin_dueno: string;
+  color_primario: string | null;
+  pin_intentos: number;
+  pin_bloqueado_hasta: string | null;
+  created_at: string;
+}
+
+export interface MiembroRow {
+  id: string;
+  local_id: string;
+  nombre: string;
+  telefono: string;
+  fecha_nacimiento: string | null;
+  disciplina_o_nota: string;
+  meta_personal: string;
+  fecha_inicio: string;
+  fecha_vencimiento_plan: string | null;
+  estado_plan: string;
+  sellos_actuales: number;
+  fecha_inicio_ciclo_sellos: string | null;
+  racha_semanal: number;
+  reto_3_semanas_progreso: number;
+  recompensas_canjeadas: number;
+  ultima_asistencia: string | null;
+  bienvenida_vista: boolean;
+  codigo_corto: string | null;
+  created_at: string;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CODIGO = /^[a-z0-9]{6,12}$/i;
 const fallo = (error: string): Fallo => ({ ok: false, error });
 const SESION: Fallo = { ok: false, error: "Tu sesión expiró. Vuelve a ingresar.", sesion: true };
 
-// ---------- Sesiones firmadas ----------
+type ErrorRemoto = { message: string; code?: string; hint?: string | null; details?: string | null };
+function textoError(tabla: string, error: ErrorRemoto): string {
+  const detalle = error.hint || error.details;
+  return `Supabase · ${tabla}: ${error.message}${error.code ? ` [${error.code}]` : ""}${detalle ? ` — ${detalle}` : ""}`;
+}
+function falloError(tabla: string, error: ErrorRemoto | null): Fallo {
+  return fallo(error ? textoError(tabla, error) : `Supabase · ${tabla}: la operación no devolvió confirmación.`);
+}
+
+// ---------- Sesiones firmadas (solo acceso; nunca sustituyen datos de la base) ----------
 type Sesion = { r: "dueno"; l: string; exp: number } | { r: "admin"; exp: number };
 const enc = new TextEncoder();
 const HORAS_SESION = 12;
@@ -73,7 +120,7 @@ async function leerToken(token: string): Promise<Sesion | null> {
 const expira = () => Date.now() + HORAS_SESION * 3_600_000;
 
 // ---------- Vistas ----------
-function localVista(l: LocalRow): LocalVista {
+function localVista(l: NegocioRow): LocalVista {
   return {
     id: l.id,
     nombre: l.nombre,
@@ -83,12 +130,14 @@ function localVista(l: LocalRow): LocalVista {
     meta_sellos: l.meta_sellos,
     dias_expiracion_ciclo: l.dias_expiracion_ciclo,
     requiere_mensualidad: l.requiere_mensualidad,
+    combates_habilitados: l.combates_habilitados ?? false,
+    bienvenida_habilitada: l.bienvenida_habilitada ?? true,
     mensaje_lunes: l.mensaje_lunes,
     color_primario: l.color_primario,
   };
 }
 
-function clienteVista(c: ClienteRow, l: LocalRow, hoy: string): ClienteVista {
+function clienteVista(c: MiembroRow, l: NegocioRow, hoy: string): ClienteVista {
   const estado = calcularEstadoPlan(l, c, hoy);
   return {
     id: c.id,
@@ -109,35 +158,62 @@ function clienteVista(c: ClienteRow, l: LocalRow, hoy: string): ClienteVista {
     ultima_asistencia: c.ultima_asistencia,
     sello_semana: selloEstaSemana(c.ultima_asistencia, hoy),
     cumple_hoy: esCumpleanos(c.fecha_nacimiento, hoy),
+    bienvenida_vista: c.bienvenida_vista ?? false,
+    codigo_corto: c.codigo_corto,
   };
 }
 
 // ---------- Alumno ----------
 export async function obtenerPase(id: string) {
-  if (!UUID.test(id)) return null;
-  const { data: c } = await db.from("clientes").select("*").eq("id", id).maybeSingle();
+  const esUuid = UUID.test(id);
+  if (!esUuid && !CODIGO.test(id)) return null;
+  let consulta = supabaseExterno().from("miembros").select("*");
+  consulta = esUuid ? consulta.eq("id", id) : consulta.eq("codigo_corto", id.toUpperCase());
+  const { data, error } = await consulta.maybeSingle();
+  if (error) throw new Error(textoError("miembros", error));
+  const c = data as MiembroRow | null;
   if (!c) return null;
-  const { data: l } = await db.from("locales").select("*").eq("id", c.local_id).maybeSingle();
+  const { data: negocio, error: errorLocal } = await supabaseExterno().from("negocios").select("*").eq("id", c.local_id).maybeSingle();
+  if (errorLocal) throw new Error(textoError("negocios", errorLocal));
+  const l = negocio as NegocioRow | null;
   if (!l) return null;
   const hoy = hoyChile();
 
   let cliente = c;
   if (cicloExpirado(l, c, hoy)) {
     const cambios = { sellos_actuales: 0, fecha_inicio_ciclo_sellos: null };
-    await db.from("clientes").update(cambios).eq("id", id);
+    const { error: errorReinicio } = await supabaseExterno().from("miembros").update(cambios).eq("id", c.id).select("id");
+    if (errorReinicio) throw new Error(textoError("miembros", errorReinicio));
     cliente = { ...c, ...cambios };
   }
-  const vista = clienteVista(cliente, l, hoy);
 
-  const { data: guardados } = await db
-    .from("avisos")
+  let bienvenidaPendiente = false;
+  if (l.bienvenida_habilitada && !cliente.bienvenida_vista) {
+    const { data: confirmada, error: errorBienvenida } = await supabaseExterno()
+      .from("miembros")
+      .update({ bienvenida_vista: true })
+      .eq("id", cliente.id)
+      .select("id");
+    if (errorBienvenida) throw new Error(textoError("miembros", errorBienvenida));
+    if (!confirmada?.length) throw new Error("Supabase · miembros: no se confirmó el guardado de bienvenida_vista.");
+    bienvenidaPendiente = true;
+    cliente = { ...cliente, bienvenida_vista: true };
+  }
+
+  const vista = clienteVista(cliente, l, hoy);
+  const { data: guardados, error: errorAvisos } = await supabaseExterno()
+    .from("recompensas_y_alertas")
     .select("id, tipo, texto, created_at")
-    .eq("cliente_id", id)
+    .eq("cliente_id", cliente.id)
     .order("created_at", { ascending: false })
     .limit(20);
+  if (errorAvisos) throw new Error(textoError("recompensas_y_alertas", errorAvisos));
 
   const avisos: AvisoVista[] = [];
   const primerNombre = vista.nombre.split(" ")[0] ?? vista.nombre;
+  if (bienvenidaPendiente) {
+    avisos.push({ id: "auto-bienvenida", tipo: "bienvenida", texto: `¡Bienvenido a ${l.nombre}, ${primerNombre}! Este es tu pase personal de asistencia y beneficios.`, fecha: hoy });
+  }
   if (vista.cumple_hoy) {
     avisos.push({ id: "auto-cumple", tipo: "cumpleanos", texto: `¡Feliz cumpleaños, ${primerNombre}! Todo el equipo de ${l.nombre} te desea un gran día.`, fecha: hoy });
   }
@@ -147,10 +223,10 @@ export async function obtenerPase(id: string) {
     const d = vista.dias_restantes;
     avisos.push({ id: "auto-por-vencer", tipo: "vencimiento", texto: d === 0 ? "Tu plan vence hoy. Renueva en recepción para no perder tu ritmo." : `Tu plan vence en ${d} ${d === 1 ? "día" : "días"}. Renueva en recepción para no perder tu ritmo.`, fecha: hoy });
   }
-  if (l.mensaje_lunes.trim()) {
-    avisos.push({ id: "auto-lunes", tipo: "motivacion", texto: l.mensaje_lunes, fecha: hoy });
+  if (l.mensaje_lunes.trim()) avisos.push({ id: "auto-lunes", tipo: "motivacion", texto: l.mensaje_lunes, fecha: hoy });
+  for (const a of (guardados ?? []) as { id: string; tipo: string; texto: string; created_at: string }[]) {
+    avisos.push({ id: a.id, tipo: a.tipo, texto: a.texto, fecha: a.created_at.slice(0, 10) });
   }
-  for (const a of guardados ?? []) avisos.push({ id: a.id, tipo: a.tipo, texto: a.texto, fecha: a.created_at.slice(0, 10) });
 
   return { local: localVista(l), cliente: vista, avisos };
 }
@@ -166,8 +242,8 @@ export interface MisDatos {
 /** El alumno solo puede cambiar estos cinco campos de su propia ficha. */
 export async function guardarMisDatos(id: string, d: MisDatos): Promise<Res> {
   if (!UUID.test(id)) return fallo("Pase no encontrado");
-  const { data, error } = await db
-    .from("clientes")
+  const { data, error } = await supabaseExterno()
+    .from("miembros")
     .update({
       nombre: d.nombre,
       telefono: d.telefono,
@@ -177,52 +253,62 @@ export async function guardarMisDatos(id: string, d: MisDatos): Promise<Res> {
     })
     .eq("id", id)
     .select("id");
-  if (error || !data?.length) return fallo("No se pudieron guardar tus datos");
+  if (error || !data?.length) return falloError("miembros", error);
   return { ok: true };
 }
 
 // ---------- Recepción ----------
 export async function loginDueno(slug: string, pin: string): Promise<Res<{ token: string }>> {
-  const { data: l } = await db.from("locales").select("*").eq("slug", slug).maybeSingle();
-  if (!l) return fallo("Local no encontrado");
-  if (l.pin_bloqueado_hasta && new Date(l.pin_bloqueado_hasta) > new Date()) {
-    return fallo("Demasiados intentos. Espera 5 minutos y vuelve a probar.");
-  }
+  const { data, error } = await supabaseExterno().from("negocios").select("*").eq("slug", slug).maybeSingle();
+  if (error) return falloError("negocios", error);
+  const l = data as NegocioRow | null;
+  if (!l) return fallo("Local no encontrado en tu proyecto Supabase");
+  if (l.pin_bloqueado_hasta && new Date(l.pin_bloqueado_hasta) > new Date()) return fallo("Demasiados intentos. Espera 5 minutos y vuelve a probar.");
   if (!iguales(pin, l.pin_dueno)) {
     const intentos = l.pin_intentos + 1;
     const bloquear = intentos >= 5;
-    await db
-      .from("locales")
+    const { error: errorIntento } = await supabaseExterno()
+      .from("negocios")
       .update({ pin_intentos: bloquear ? 0 : intentos, pin_bloqueado_hasta: bloquear ? new Date(Date.now() + 5 * 60_000).toISOString() : null })
-      .eq("id", l.id);
+      .eq("id", l.id)
+      .select("id");
+    if (errorIntento) return falloError("negocios", errorIntento);
     return fallo("PIN incorrecto");
   }
-  if (l.pin_intentos > 0) await db.from("locales").update({ pin_intentos: 0, pin_bloqueado_hasta: null }).eq("id", l.id);
+  if (l.pin_intentos > 0) {
+    const { error: errorReinicio } = await supabaseExterno().from("negocios").update({ pin_intentos: 0, pin_bloqueado_hasta: null }).eq("id", l.id).select("id");
+    if (errorReinicio) return falloError("negocios", errorReinicio);
+  }
   return { ok: true, token: await crearToken({ r: "dueno", l: l.id, exp: expira() }) };
 }
 
-async function localDeDueno(token: string): Promise<LocalRow | null> {
+async function localDeDueno(token: string): Promise<NegocioRow | Fallo> {
   const s = await leerToken(token);
-  if (!s || s.r !== "dueno") return null;
-  const { data } = await db.from("locales").select("*").eq("id", s.l).maybeSingle();
-  return data;
+  if (!s || s.r !== "dueno") return SESION;
+  const { data, error } = await supabaseExterno().from("negocios").select("*").eq("id", s.l).maybeSingle();
+  if (error) return falloError("negocios", error);
+  return (data as NegocioRow | null) ?? SESION;
 }
 
 export async function datosRecepcion(token: string): Promise<Res<{ local: LocalVista; clientes: ClienteVista[]; hoy: string; cupos: number }>> {
-  const l = await localDeDueno(token);
-  if (!l) return SESION;
+  const resultado = await localDeDueno(token);
+  if ("ok" in resultado) return resultado;
+  const l = resultado;
   const hoy = hoyChile();
-  const { data } = await db.from("clientes").select("*").eq("local_id", l.id).order("nombre").limit(MAX_CLIENTES_POR_LOCAL + 50);
-  return { ok: true, local: localVista(l), clientes: (data ?? []).map((c) => clienteVista(c, l, hoy)), hoy, cupos: MAX_CLIENTES_POR_LOCAL };
+  const { data, error } = await supabaseExterno().from("miembros").select("*").eq("local_id", l.id).order("nombre").limit(MAX_CLIENTES_POR_LOCAL + 50);
+  if (error) return falloError("miembros", error);
+  return { ok: true, local: localVista(l), clientes: ((data ?? []) as MiembroRow[]).map((c) => clienteVista(c, l, hoy)), hoy, cupos: MAX_CLIENTES_POR_LOCAL };
 }
 
-async function contexto(token: string, clienteId: string): Promise<{ l: LocalRow; c: ClienteRow } | Fallo> {
-  const l = await localDeDueno(token);
-  if (!l) return SESION;
+async function contexto(token: string, clienteId: string): Promise<{ l: NegocioRow; c: MiembroRow } | Fallo> {
+  const resultado = await localDeDueno(token);
+  if ("ok" in resultado) return resultado;
+  const l = resultado;
   if (!UUID.test(clienteId)) return fallo("Alumno no encontrado");
-  // Filtrado por local: recepción nunca toca alumnos de otro local.
-  const { data: c } = await db.from("clientes").select("*").eq("id", clienteId).eq("local_id", l.id).maybeSingle();
-  if (!c) return fallo("Alumno no encontrado");
+  const { data, error } = await supabaseExterno().from("miembros").select("*").eq("id", clienteId).eq("local_id", l.id).maybeSingle();
+  if (error) return falloError("miembros", error);
+  const c = data as MiembroRow | null;
+  if (!c) return fallo("Alumno no encontrado en este negocio");
   return { l, c };
 }
 
@@ -233,40 +319,66 @@ const MOTIVOS: Record<Extract<ResultadoRegla, { ok: false }>["motivo"], string> 
   sello_semanal: "Este alumno ya tiene su sello de esta semana (máximo 1 por semana)",
 };
 
-async function aviso(l: LocalRow, clienteId: string, tipo: string, texto: string) {
-  await db.from("avisos").insert({ local_id: l.id, cliente_id: clienteId, tipo, texto });
+async function aviso(l: NegocioRow, clienteId: string, tipo: string, texto: string): Promise<string | null> {
+  const { data, error } = await supabaseExterno().from("recompensas_y_alertas").insert({ local_id: l.id, cliente_id: clienteId, tipo, texto }).select("id");
+  return error || !data?.length ? textoError("recompensas_y_alertas", error ?? { message: "la inserción no devolvió confirmación" }) : null;
+}
+
+async function historial(l: NegocioRow, clienteId: string, tipo: string, detalle: string): Promise<string | null> {
+  const { data, error } = await supabaseExterno().from("registros").insert({ local_id: l.id, cliente_id: clienteId, tipo, detalle }).select("id");
+  return error || !data?.length ? textoError("registros", error ?? { message: "la inserción no devolvió confirmación" }) : null;
+}
+
+async function actualizarMiembro(id: string, cambios: object): Promise<string | null> {
+  const { data, error } = await supabaseExterno().from("miembros").update(cambios).eq("id", id).select("id");
+  return error || !data?.length ? textoError("miembros", error ?? { message: "la actualización no devolvió confirmación" }) : null;
 }
 
 export async function registrarPago(token: string, clienteId: string): Promise<Res> {
   const x = await contexto(token, clienteId);
   if ("ok" in x) return x;
   const vence = vencimientoTrasPago(x.c.fecha_vencimiento_plan, hoyChile());
-  const { error } = await db.from("clientes").update({ fecha_vencimiento_plan: vence, estado_plan: "activo" }).eq("id", x.c.id);
-  return error ? fallo("No se pudo registrar el pago") : { ok: true };
+  const errorPago = await actualizarMiembro(x.c.id, { fecha_vencimiento_plan: vence, estado_plan: "activo" });
+  if (errorPago) return fallo(errorPago);
+  const errorHistorial = await historial(x.l, x.c.id, "pago", `Pago registrado; nuevo vencimiento: ${vence}`);
+  return errorHistorial ? fallo(`El pago se guardó, pero falta su historial: ${errorHistorial}`) : { ok: true };
 }
 
 export async function marcarVencido(token: string, clienteId: string): Promise<Res> {
   const x = await contexto(token, clienteId);
   if ("ok" in x) return x;
-  const { error } = await db.from("clientes").update({ estado_plan: "vencido" }).eq("id", x.c.id);
-  return error ? fallo("No se pudo actualizar") : { ok: true };
+  const errorPausa = await actualizarMiembro(x.c.id, { estado_plan: "vencido" });
+  if (errorPausa) return fallo(errorPausa);
+  const errorHistorial = await historial(x.l, x.c.id, "pausa", "Plan marcado como vencido o pausado");
+  return errorHistorial ? fallo(`La pausa se guardó, pero falta su historial: ${errorHistorial}`) : { ok: true };
 }
 
 type Regla = typeof aplicarAsistencia;
-async function aplicar(token: string, clienteId: string, regla: Regla, despues?: (l: LocalRow) => Promise<void>): Promise<Res> {
+async function aplicar(
+  token: string,
+  clienteId: string,
+  regla: Regla,
+  operacion: { tipo: string; detalle: string },
+  despues?: (l: NegocioRow) => Promise<string | null>,
+): Promise<Res> {
   const x = await contexto(token, clienteId);
   if ("ok" in x) return x;
   const r = regla(x.l, x.c, hoyChile());
   if (!r.ok) return fallo(MOTIVOS[r.motivo]);
-  const { error } = await db.from("clientes").update(r.cambios).eq("id", x.c.id);
-  if (error) return fallo("No se pudo guardar");
-  await despues?.(x.l);
-  return { ok: true };
+  const errorCambio = await actualizarMiembro(x.c.id, r.cambios);
+  if (errorCambio) return fallo(errorCambio);
+  const errorHistorial = await historial(x.l, x.c.id, operacion.tipo, operacion.detalle);
+  const errorPosterior = (await despues?.(x.l)) ?? null;
+  const errores = [errorHistorial, errorPosterior].filter(Boolean).join(" · ");
+  return errores ? fallo(`El cambio del alumno se guardó, pero faltó una operación relacionada: ${errores}`) : { ok: true };
 }
 
-export const sumarSello = (token: string, clienteId: string) => aplicar(token, clienteId, aplicarAsistencia);
+export const sumarSello = (token: string, clienteId: string) =>
+  aplicar(token, clienteId, aplicarAsistencia, { tipo: "sello", detalle: "Asistencia registrada: +1 sello" });
 export const canjear = (token: string, clienteId: string, beneficio: string) =>
-  aplicar(token, clienteId, aplicarCanje, (l) => aviso(l, clienteId, "canje", `Canjeaste tu beneficio: ${beneficio}. ¡Tu tarjeta vuelve a empezar!`));
+  aplicar(token, clienteId, aplicarCanje, { tipo: "canje", detalle: `Beneficio canjeado: ${beneficio}` }, (l) =>
+    aviso(l, clienteId, "canje", `Canjeaste tu beneficio: ${beneficio}. ¡Tu tarjeta vuelve a empezar!`),
+  );
 
 export interface NuevoAlumno {
   nombre: string;
@@ -276,13 +388,21 @@ export interface NuevoAlumno {
   fecha_inicio: string;
 }
 
+function nuevoCodigoCorto(): string {
+  const bytes = new Uint8Array(5);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => (b % 36).toString(36)).join("").toUpperCase().padStart(6, "0").slice(0, 8);
+}
+
 export async function nuevoAlumno(token: string, d: NuevoAlumno): Promise<Res<{ id: string }>> {
-  const l = await localDeDueno(token);
-  if (!l) return SESION;
-  const { count } = await db.from("clientes").select("id", { count: "exact", head: true }).eq("local_id", l.id);
+  const resultado = await localDeDueno(token);
+  if ("ok" in resultado) return resultado;
+  const l = resultado;
+  const { count, error: errorCupos } = await supabaseExterno().from("miembros").select("id", { count: "exact", head: true }).eq("local_id", l.id);
+  if (errorCupos) return falloError("miembros", errorCupos);
   if ((count ?? 0) >= MAX_CLIENTES_POR_LOCAL) return fallo(`Se alcanzó el máximo de ${MAX_CLIENTES_POR_LOCAL} cupos`);
-  const { data, error } = await db
-    .from("clientes")
+  const { data, error } = await supabaseExterno()
+    .from("miembros")
     .insert({
       local_id: l.id,
       nombre: d.nombre,
@@ -291,25 +411,28 @@ export async function nuevoAlumno(token: string, d: NuevoAlumno): Promise<Res<{ 
       disciplina_o_nota: d.disciplina_o_nota,
       fecha_inicio: d.fecha_inicio,
       fecha_vencimiento_plan: l.requiere_mensualidad ? sumarDias(d.fecha_inicio, 30) : null,
+      bienvenida_vista: false,
+      codigo_corto: nuevoCodigoCorto(),
     })
     .select("id")
     .single();
-  if (error || !data) return fallo("No se pudo crear el alumno");
-  return { ok: true, id: data.id };
+  if (error || !data) return falloError("miembros", error);
+  return { ok: true, id: (data as { id: string }).id };
 }
 
 export async function guardarMensajeLunes(token: string, mensaje: string): Promise<Res> {
-  const l = await localDeDueno(token);
-  if (!l) return SESION;
-  const { error } = await db.from("locales").update({ mensaje_lunes: mensaje }).eq("id", l.id);
-  return error ? fallo("No se pudo guardar el mensaje") : { ok: true };
+  const resultado = await localDeDueno(token);
+  if ("ok" in resultado) return resultado;
+  const { data, error } = await supabaseExterno().from("negocios").update({ mensaje_lunes: mensaje }).eq("id", resultado.id).select("id");
+  if (error || !data?.length) return falloError("negocios", error);
+  return { ok: true };
 }
 
 export async function enviarAviso(token: string, clienteId: string, tipo: string, texto: string): Promise<Res> {
   const x = await contexto(token, clienteId);
   if ("ok" in x) return x;
-  await aviso(x.l, x.c.id, tipo, texto);
-  return { ok: true };
+  const error = await aviso(x.l, x.c.id, tipo, texto);
+  return error ? fallo(error) : { ok: true };
 }
 
 // ---------- Administrador ----------
@@ -330,18 +453,21 @@ export type LocalAdmin = LocalVista & { pin_dueno: string; total: number; activo
 export async function adminLocales(token: string): Promise<Res<{ locales: LocalAdmin[]; maxLocales: number; cupos: number; cuposActivos: number }>> {
   if (!(await esAdmin(token))) return SESION;
   const hoy = hoyChile();
-  const { data } = await db.from("locales").select("*").order("created_at");
-  const locales = await Promise.all(
-    (data ?? []).map(async (l) => {
-      const total = (await db.from("clientes").select("id", { count: "exact", head: true }).eq("local_id", l.id)).count ?? 0;
-      let activos = total;
-      if (l.requiere_mensualidad) {
-        activos =
-          (await db.from("clientes").select("id", { count: "exact", head: true }).eq("local_id", l.id).neq("estado_plan", "vencido").gte("fecha_vencimiento_plan", hoy)).count ?? 0;
-      }
-      return { ...localVista(l), pin_dueno: l.pin_dueno, total, activos };
-    }),
-  );
+  const { data, error } = await supabaseExterno().from("negocios").select("*").order("created_at").limit(MAX_LOCALES + 5);
+  if (error) return falloError("negocios", error);
+  const { data: miembros, error: errorMiembros } = await supabaseExterno()
+    .from("miembros")
+    .select("local_id, estado_plan, fecha_vencimiento_plan")
+    .limit(MAX_LOCALES * (MAX_CLIENTES_POR_LOCAL + 50));
+  if (errorMiembros) return falloError("miembros", errorMiembros);
+  const filas = (miembros ?? []) as Pick<MiembroRow, "local_id" | "estado_plan" | "fecha_vencimiento_plan">[];
+  const locales = ((data ?? []) as NegocioRow[]).map((l) => {
+    const delLocal = filas.filter((c) => c.local_id === l.id);
+    const activos = l.requiere_mensualidad
+      ? delLocal.filter((c) => c.estado_plan !== "vencido" && !!c.fecha_vencimiento_plan && c.fecha_vencimiento_plan >= hoy).length
+      : delLocal.length;
+    return { ...localVista(l), pin_dueno: l.pin_dueno, total: delLocal.length, activos };
+  });
   return { ok: true, locales, maxLocales: MAX_LOCALES, cupos: MAX_CLIENTES_POR_LOCAL, cuposActivos: CUPOS_ACTIVOS };
 }
 
@@ -353,6 +479,8 @@ export interface LocalCampos {
   meta_sellos: number;
   dias_expiracion_ciclo: number | null;
   requiere_mensualidad: boolean;
+  combates_habilitados: boolean;
+  bienvenida_habilitada: boolean;
   pin_dueno: string;
   color_primario: string | null;
 }
@@ -360,24 +488,51 @@ export interface LocalCampos {
 export async function adminGuardarLocal(token: string, id: string | null, campos: LocalCampos): Promise<Res> {
   if (!(await esAdmin(token))) return SESION;
   if (id) {
-    const { error } = await db.from("locales").update(campos).eq("id", id);
-    if (error) return fallo(error.code === "23505" ? "Ese enlace corto ya está en uso" : "No se pudo guardar el local");
+    const { data, error } = await supabaseExterno().from("negocios").update(campos).eq("id", id).select("id");
+    if (error || !data?.length) return fallo(error?.code === "23505" ? "Ese enlace corto ya está en uso" : textoError("negocios", error ?? { message: "la actualización no devolvió confirmación" }));
     return { ok: true };
   }
-  const { count } = await db.from("locales").select("id", { count: "exact", head: true });
+  const { count, error: errorLimite } = await supabaseExterno().from("negocios").select("id", { count: "exact", head: true });
+  if (errorLimite) return falloError("negocios", errorLimite);
   if ((count ?? 0) >= MAX_LOCALES) return fallo(`Se alcanzó el máximo de ${MAX_LOCALES} locales`);
-  const { error } = await db.from("locales").insert(campos);
-  if (error) return fallo(error.code === "23505" ? "Ese enlace corto ya está en uso" : "No se pudo crear el local");
+  const { data, error } = await supabaseExterno().from("negocios").insert(campos).select("id");
+  if (error || !data?.length) return fallo(error?.code === "23505" ? "Ese enlace corto ya está en uso" : textoError("negocios", error ?? { message: "la inserción no devolvió confirmación" }));
   return { ok: true };
 }
 
-export async function adminClientes(token: string, localId: string): Promise<Res<{ clientes: ClienteVista[] }>> {
+export interface HistorialVista {
+  id: string;
+  cliente: string;
+  tipo: string;
+  detalle: string;
+  fecha: string;
+}
+
+export async function adminClientes(token: string, localId: string): Promise<Res<{ clientes: ClienteVista[]; historial: HistorialVista[] }>> {
   if (!(await esAdmin(token))) return SESION;
-  const { data: l } = await db.from("locales").select("*").eq("id", localId).maybeSingle();
+  const { data: negocio, error: errorLocal } = await supabaseExterno().from("negocios").select("*").eq("id", localId).maybeSingle();
+  if (errorLocal) return falloError("negocios", errorLocal);
+  const l = negocio as NegocioRow | null;
   if (!l) return fallo("Local no encontrado");
   const hoy = hoyChile();
-  const { data } = await db.from("clientes").select("*").eq("local_id", localId).order("nombre");
-  return { ok: true, clientes: (data ?? []).map((c) => clienteVista(c, l, hoy)) };
+  const { data, error } = await supabaseExterno().from("miembros").select("*").eq("local_id", localId).order("nombre").limit(MAX_CLIENTES_POR_LOCAL + 50);
+  if (error) return falloError("miembros", error);
+  const clientes = ((data ?? []) as MiembroRow[]).map((c) => clienteVista(c, l, hoy));
+  const { data: registros, error: errorRegistros } = await supabaseExterno()
+    .from("registros")
+    .select("id, cliente_id, tipo, detalle, created_at")
+    .eq("local_id", localId)
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (errorRegistros) return falloError("registros", errorRegistros);
+  const historialVista = ((registros ?? []) as { id: string; cliente_id: string; tipo: string; detalle: string; created_at: string }[]).map((r) => ({
+    id: r.id,
+    cliente: clientes.find((c) => c.id === r.cliente_id)?.nombre ?? "Alumno eliminado",
+    tipo: r.tipo,
+    detalle: r.detalle,
+    fecha: r.created_at,
+  }));
+  return { ok: true, clientes, historial: historialVista };
 }
 
 export interface Correccion {
@@ -389,33 +544,70 @@ export interface Correccion {
 
 export async function adminCorregirCliente(token: string, id: string, c: Correccion): Promise<Res> {
   if (!(await esAdmin(token))) return SESION;
-  const { error } = await db.from("clientes").update(c).eq("id", id);
-  return error ? fallo("No se pudo corregir el registro") : { ok: true };
+  const errorCambio = await actualizarMiembro(id, c);
+  return errorCambio ? fallo(errorCambio) : { ok: true };
 }
 
 export async function adminEliminarCliente(token: string, id: string): Promise<Res> {
   if (!(await esAdmin(token))) return SESION;
-  const { error } = await db.from("clientes").delete().eq("id", id);
-  return error ? fallo("No se pudo eliminar el registro") : { ok: true };
+  const { data, error } = await supabaseExterno().from("miembros").delete().eq("id", id).select("id");
+  if (error || !data?.length) return falloError("miembros", error);
+  return { ok: true };
 }
 
 export async function adminExportar(token: string, localId: string): Promise<Res<{ csv: string; nombre: string }>> {
   if (!(await esAdmin(token))) return SESION;
-  const { data: l } = await db.from("locales").select("slug").eq("id", localId).maybeSingle();
+  const { data: negocio, error: errorLocal } = await supabaseExterno().from("negocios").select("slug").eq("id", localId).maybeSingle();
+  if (errorLocal) return falloError("negocios", errorLocal);
+  const l = negocio as { slug: string } | null;
   if (!l) return fallo("Local no encontrado");
-  const { data } = await db.from("clientes").select("*").eq("local_id", localId).order("nombre");
-  const filas = data ?? [];
+  const { data, error } = await supabaseExterno().from("miembros").select("*").eq("local_id", localId).order("nombre").limit(MAX_CLIENTES_POR_LOCAL + 50);
+  if (error) return falloError("miembros", error);
+  const filas = (data ?? []) as MiembroRow[];
   const columnas = [
-    "id", "nombre", "telefono", "fecha_nacimiento", "disciplina_o_nota", "meta_personal", "fecha_inicio",
+    "id", "local_id", "nombre", "telefono", "fecha_nacimiento", "disciplina_o_nota", "meta_personal", "fecha_inicio",
     "fecha_vencimiento_plan", "estado_plan", "sellos_actuales", "fecha_inicio_ciclo_sellos", "racha_semanal",
-    "reto_3_semanas_progreso", "recompensas_canjeadas", "ultima_asistencia",
+    "reto_3_semanas_progreso", "recompensas_canjeadas", "ultima_asistencia", "bienvenida_vista", "codigo_corto", "created_at",
   ] as const;
   const celda = (v: unknown) => {
     let s = v == null ? "" : String(v);
-    if (/^[=+\-@]/.test(s)) s = `'${s}`; // evita fórmulas al abrir en planillas
+    if (/^[=+\-@]/.test(s)) s = `'${s}`;
     return `"${s.replace(/"/g, '""')}"`;
   };
   const csv = [columnas.join(","), ...filas.map((f) => columnas.map((k) => celda(f[k])).join(","))].join("\r\n");
   return { ok: true, csv: `\uFEFF${csv}`, nombre: `respaldo-${l.slug}-${hoyChile()}.csv` };
 }
 
+export interface EventoVista {
+  id: string;
+  local_id: string;
+  titulo: string;
+  descripcion: string;
+  fecha_evento: string | null;
+  estado: string;
+  created_at: string;
+}
+
+export interface EventoCampos {
+  titulo: string;
+  descripcion: string;
+  fecha_evento: string | null;
+  estado: "programado" | "realizado" | "cancelado";
+}
+
+export async function adminEventos(token: string, localId: string): Promise<Res<{ eventos: EventoVista[] }>> {
+  if (!(await esAdmin(token))) return SESION;
+  const { data, error } = await supabaseExterno().from("eventos").select("*").eq("local_id", localId).order("fecha_evento", { ascending: false }).limit(100);
+  if (error) return falloError("eventos", error);
+  return { ok: true, eventos: (data ?? []) as EventoVista[] };
+}
+
+export async function adminGuardarEvento(token: string, localId: string, id: string | null, campos: EventoCampos): Promise<Res> {
+  if (!(await esAdmin(token))) return SESION;
+  const consulta = id
+    ? supabaseExterno().from("eventos").update(campos).eq("id", id).eq("local_id", localId)
+    : supabaseExterno().from("eventos").insert({ ...campos, local_id: localId });
+  const { data, error } = await consulta.select("id");
+  if (error || !data?.length) return falloError("eventos", error);
+  return { ok: true };
+}

@@ -42,10 +42,13 @@ function SinPase() {
   );
 }
 
-function ErrorPase({ reset }: ErrorComponentProps) {
+function ErrorPase({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   return (
     <PantallaCentral titulo="No pudimos cargar tu pase">
+      <p role="alert" className="break-words rounded-xl border border-destructive bg-card p-4 text-sm text-destructive">
+        {error instanceof Error ? error.message : "Error de conexión con Supabase."}
+      </p>
       <Button
         size="lg"
         className="w-full"

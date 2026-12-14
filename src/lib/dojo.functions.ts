@@ -96,6 +96,8 @@ const localCampos = z.object({
   meta_sellos: z.number().refine((n) => metas.includes(n)),
   dias_expiracion_ciclo: z.number().refine((n) => plazos.includes(n)).nullable(),
   requiere_mensualidad: z.boolean(),
+  combates_habilitados: z.boolean(),
+  bienvenida_habilitada: z.boolean(),
   pin_dueno: z.string().regex(/^\d{4,8}$/),
   color_primario: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable(),
 });

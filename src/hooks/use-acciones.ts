@@ -19,8 +19,8 @@ export function useAcciones(claveDatos: string, salir: () => void) {
       toast.success(exito);
       await qc.invalidateQueries({ queryKey: [claveDatos] });
       return true;
-    } catch {
-      toast.error("Revisa los datos e inténtalo de nuevo");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo conectar con Supabase. Revisa los datos e inténtalo de nuevo.");
       return false;
     } finally {
       setOcupado(false);

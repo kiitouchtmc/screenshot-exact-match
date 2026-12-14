@@ -171,6 +171,8 @@ export interface LocalVista {
   meta_sellos: number;
   dias_expiracion_ciclo: number | null;
   requiere_mensualidad: boolean;
+  combates_habilitados: boolean;
+  bienvenida_habilitada: boolean;
   mensaje_lunes: string;
   color_primario: string | null;
 }

@@ -93,7 +93,7 @@ function AccesoClave({ onEntrar }: { onEntrar: (t: string) => void }) {
 function Panel({ token, salir }: { token: string; salir: () => void }) {
   const cargar = useServerFn(getAdminLocales);
   const exportar = useServerFn(adminExportar);
-  const { data, isError } = useQuery({ queryKey: ["admin", "locales", token], queryFn: () => cargar({ data: { token } }) });
+  const { data, isError, error } = useQuery({ queryKey: ["admin", "locales", token], queryFn: () => cargar({ data: { token } }) });
   const { run, ocupado } = useAcciones("admin", salir);
   const [editando, setEditando] = useState<LocalAdmin | "nuevo" | null>(null);
   const [registros, setRegistros] = useState<LocalAdmin | null>(null);
