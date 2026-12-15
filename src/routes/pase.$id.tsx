@@ -67,10 +67,6 @@ function PasePage() {
   const { id } = Route.useParams();
   const { data } = useSuspenseQuery({ ...paseQuery(id), refetchInterval: 8000 });
 
-  useEffect(() => {
-    if (data) window.localStorage.setItem("pase_id", id);
-  }, [data, id]);
-
   if (!data) return <SinPase />;
   const { local, cliente, avisos } = data;
 
@@ -312,7 +308,7 @@ function MisDatos({ cliente, esDojo }: { cliente: ClienteVista; esDojo: boolean 
       toast.success("Tus datos se guardaron");
       void qc.invalidateQueries({ queryKey: ["pase", cliente.id] });
     },
-    onError: () => toast.error("Revisa los datos e inténtalo de nuevo"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : "No se pudo conectar con Supabase. Revisa los datos e inténtalo de nuevo"),
   });
 
   return (

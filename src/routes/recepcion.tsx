@@ -71,8 +71,8 @@ function AccesoPin({ slug, onEntrar }: { slug: string; onEntrar: (t: string) => 
       const r = await entrar({ data: { slug, pin } });
       if (r.ok) onEntrar(r.token);
       else setError(r.error);
-    } catch {
-      setError("No se pudo ingresar. Inténtalo de nuevo.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo conectar con Supabase. Inténtalo de nuevo.");
     } finally {
       setCargando(false);
       setPin("");
@@ -304,6 +304,8 @@ function AlumnosPagos({ token, local, clientes, hoy, cupos, run, ocupado }: Prop
                 <Campo t="Cumpleaños" v={formatoFecha(ficha.fecha_nacimiento)} />
                 <Campo t="Inicio" v={formatoFecha(ficha.fecha_inicio)} />
                 <Campo t="Beneficios canjeados" v={String(ficha.recompensas_canjeadas)} />
+                <Campo t="Código del pase" v={ficha.codigo_corto ?? "Pendiente"} />
+                <Campo t="Bienvenida" v={ficha.bienvenida_vista ? "Vista" : "Pendiente"} />
                 <div className="col-span-2">
                   <Campo t="Meta o nota personal" v={ficha.meta_personal || "—"} />
                 </div>
@@ -324,7 +326,7 @@ function AlumnosPagos({ token, local, clientes, hoy, cupos, run, ocupado }: Prop
                   variant="outline"
                   className="h-12 text-base"
                   onClick={async () => {
-                    await navigator.clipboard.writeText(`${window.location.origin}/pase/${ficha.id}`);
+                    await navigator.clipboard.writeText(`${window.location.origin}/pase/${ficha.codigo_corto ?? ficha.id}`);
                     toast.success("Enlace del Pase de Alumno copiado");
                   }}
                 >

@@ -132,3 +132,23 @@ export const adminEliminarCliente = createServerFn({ method: "POST" })
 export const adminExportar = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ token, localId: z.string().uuid() }).parse(d))
   .handler(({ data }) => dojo.adminExportar(data.token, data.localId));
+
+export const getAdminEventos = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ token, localId: z.string().uuid() }).parse(d))
+  .handler(({ data }) => dojo.adminEventos(data.token, data.localId));
+
+export const adminGuardarEvento = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({
+      token,
+      localId: z.string().uuid(),
+      id: z.string().uuid().nullable(),
+      campos: z.object({
+        titulo: texto(120).min(2),
+        descripcion: texto(500),
+        fecha_evento: fechaOpcional,
+        estado: z.enum(["programado", "realizado", "cancelado"]),
+      }),
+    }).parse(d),
+  )
+  .handler(({ data }) => dojo.adminGuardarEvento(data.token, data.localId, data.id, data.campos));

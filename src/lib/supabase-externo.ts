@@ -11,7 +11,8 @@ export function supabaseExterno() {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: {
       fetch: (input, init) => {
-        const headers = new Headers(init?.headers);
+        const headers = new Headers(typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined);
+        if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
         if (headers.get("Authorization") === `Bearer ${SUPABASE_EXTERNO_PUBLIC_KEY}`) headers.delete("Authorization");
         headers.set("apikey", SUPABASE_EXTERNO_PUBLIC_KEY);
         return fetch(input, { ...init, headers });

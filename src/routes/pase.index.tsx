@@ -16,12 +16,6 @@ export const Route = createFileRoute("/pase/")({
 });
 
 function PaseInicio() {
-  const navigate = useNavigate();
-  useEffect(() => {
-    const id = window.localStorage.getItem("pase_id");
-    if (id) void navigate({ to: "/pase/$id", params: { id }, replace: true });
-  }, [navigate]);
-
   return (
     <PantallaCentral titulo="EYEXEL artes marciales">
       <p className="text-center text-muted-foreground">

@@ -196,6 +196,8 @@ export interface ClienteVista {
   ultima_asistencia: string | null;
   sello_semana: boolean;
   cumple_hoy: boolean;
+  bienvenida_vista: boolean;
+  codigo_corto: string | null;
 }
 
 export interface AvisoVista {
