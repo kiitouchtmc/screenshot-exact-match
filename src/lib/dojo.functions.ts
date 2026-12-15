@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import * as dojo from "./dojo.server";
-import { DIAS_EXPIRACION, METAS_SELLOS, RUBROS } from "./reglas";
+import { DIAS_EXPIRACION, DIAS_SELLOS, detalleDiasSellos, METAS_SELLOS, RUBROS } from "./reglas";
 
 const texto = (max: number) => z.string().trim().max(max);
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -98,9 +98,15 @@ const localCampos = z.object({
   requiere_mensualidad: z.boolean(),
   combates_habilitados: z.boolean(),
   bienvenida_habilitada: z.boolean(),
+  dias_sellos_tipo: z.enum(DIAS_SELLOS).nullable(),
+  dias_sellos_detalle: texto(600).nullable(),
+  bienvenida_activa: z.boolean(),
+  bienvenida_texto: texto(1000),
+  bienvenida_video_url: z.string().trim().url().max(500).refine((url) => url.startsWith("https://"), "Usa un enlace HTTPS").nullable(),
+  modulo_combates: z.boolean(),
   pin_dueno: z.string().regex(/^\d{4,8}$/),
   color_primario: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable(),
-});
+}).refine((f) => f.dias_sellos_tipo !== "personalizado" || detalleDiasSellos(f.dias_sellos_detalle).dias.length > 0 || detalleDiasSellos(f.dias_sellos_detalle).etiqueta.trim().length > 0, { message: "Selecciona días o escribe una regla personalizada", path: ["dias_sellos_detalle"] });
 
 export const adminGuardarLocal = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ token, id: z.string().uuid().nullable(), campos: localCampos }).parse(d))

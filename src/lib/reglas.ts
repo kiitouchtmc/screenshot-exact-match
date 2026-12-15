@@ -15,6 +15,36 @@ export const DIAS_ABANDONO = 10;
 /** Plazo por defecto para reiniciar la tarjeta de sellos: 2 meses. */
 export const DIAS_REINICIO_DEFECTO = 60;
 export const DISCIPLINAS = ["Boxeo", "MMA", "Artes Marciales", "Mini Gym"] as const;
+export const DIAS_SELLOS = ["lunes_viernes", "lunes_miercoles", "martes_viernes", "solo_viernes", "solo_martes", "solo_jueves", "personalizado"] as const;
+export type DiasSellosTipo = (typeof DIAS_SELLOS)[number];
+export const DIAS_SELLOS_LABEL: Record<DiasSellosTipo, string> = {
+  lunes_viernes: "Lunes a viernes", lunes_miercoles: "Lunes a miércoles", martes_viernes: "Martes a viernes",
+  solo_viernes: "Solo los viernes", solo_martes: "Solo los martes", solo_jueves: "Solo los jueves", personalizado: "Libre elección / Personalizado",
+};
+export const DIAS_SEMANA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"] as const;
+const DIAS_POR_TIPO: Record<DiasSellosTipo, readonly number[]> = {
+  lunes_viernes: [1, 2, 3, 4, 5], lunes_miercoles: [1, 2, 3], martes_viernes: [2, 3, 4, 5],
+  solo_viernes: [5], solo_martes: [2], solo_jueves: [4], personalizado: [],
+};
+/** El detalle personalizado guarda días (0=domingo) y una etiqueta en JSON. */
+export function detalleDiasSellos(detalle: string | null | undefined): { dias: number[]; etiqueta: string } {
+  try {
+    const valor = JSON.parse(detalle || "{}") as { dias?: unknown; etiqueta?: unknown };
+    return { dias: Array.isArray(valor.dias) ? valor.dias.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : [], etiqueta: typeof valor.etiqueta === "string" ? valor.etiqueta : "" };
+  } catch { return { dias: [], etiqueta: detalle || "" }; }
+}
+export function diaSelloPermitido(local: Pick<LocalReglas, "dias_sellos_tipo" | "dias_sellos_detalle">, hoy: string): boolean {
+  if (!local.dias_sellos_tipo) return true; // Conserva las reglas de locales aún no configurados.
+  const dias = local.dias_sellos_tipo === "personalizado" ? detalleDiasSellos(local.dias_sellos_detalle).dias : DIAS_POR_TIPO[local.dias_sellos_tipo];
+  // Una regla escrita sin días exactos se muestra al dueño, no se interpreta automáticamente.
+  return (local.dias_sellos_tipo === "personalizado" && dias.length === 0) || dias.includes(new Date(aUtc(hoy)).getUTCDay());
+}
+export function resumenDiasSellos(local: Pick<LocalReglas, "dias_sellos_tipo" | "dias_sellos_detalle">): string {
+  if (!local.dias_sellos_tipo) return "Días sin restricción";
+  if (local.dias_sellos_tipo !== "personalizado") return DIAS_SELLOS_LABEL[local.dias_sellos_tipo];
+  const { dias, etiqueta } = detalleDiasSellos(local.dias_sellos_detalle);
+  return [dias.map((d) => DIAS_SEMANA[d]).join(", "), etiqueta].filter(Boolean).join(" · ") || "Días sin restricción";
+}
 export const BENEFICIOS = [
   "Pase invitado para traer un amigo",
   "Sesión extra de mini-gym",
@@ -23,6 +53,8 @@ export const BENEFICIOS = [
 ] as const;
 
 export interface LocalReglas {
+  dias_sellos_tipo?: DiasSellosTipo | null;
+  dias_sellos_detalle?: string | null;
   meta_sellos: number;
   dias_expiracion_ciclo: number | null;
   requiere_mensualidad: boolean;
@@ -121,7 +153,7 @@ export type CambiosCliente = Partial<
 
 export type ResultadoRegla =
   | { ok: true; cambios: CambiosCliente }
-  | { ok: false; motivo: "vencido" | "tarjeta_completa" | "tarjeta_incompleta" | "sello_semanal" };
+  | { ok: false; motivo: "vencido" | "tarjeta_completa" | "tarjeta_incompleta" | "sello_semanal" | "dia_no_permitido" };
 
 /** ¿Ya recibió su sello en la semana (lunes a domingo) de `hoy`? */
 export function selloEstaSemana(ultimaAsistencia: string | null, hoy: string): boolean {
@@ -135,6 +167,7 @@ export function aplicarAsistencia(local: LocalReglas, cliente: ClienteReglas, ho
   const sellos = expirado ? 0 : cliente.sellos_actuales;
   if (sellos >= local.meta_sellos) return { ok: false, motivo: "tarjeta_completa" };
   if (selloEstaSemana(cliente.ultima_asistencia, hoy)) return { ok: false, motivo: "sello_semanal" };
+  if (!diaSelloPermitido(local, hoy)) return { ok: false, motivo: "dia_no_permitido" };
   return {
     ok: true,
     cambios: {
@@ -163,6 +196,12 @@ export function aplicarCanje(local: LocalReglas, cliente: ClienteReglas, hoy: st
 // ---- Formas de datos que viajan al navegador ----
 
 export interface LocalVista {
+  dias_sellos_tipo: DiasSellosTipo | null;
+  dias_sellos_detalle: string | null;
+  bienvenida_activa: boolean;
+  bienvenida_texto: string;
+  bienvenida_video_url: string | null;
+  modulo_combates: boolean;
   id: string;
   nombre: string;
   slug: string;

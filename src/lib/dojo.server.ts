@@ -20,6 +20,8 @@ import {
   type ClienteVista,
   type Fallo,
   type LocalVista,
+  type DiasSellosTipo,
+  resumenDiasSellos,
   type Res,
   type ResultadoRegla,
 } from "./reglas";
@@ -35,6 +37,12 @@ export interface NegocioRow {
   requiere_mensualidad: boolean;
   combates_habilitados: boolean;
   bienvenida_habilitada: boolean;
+  dias_sellos_tipo: DiasSellosTipo | null;
+  dias_sellos_detalle: string | null;
+  bienvenida_activa: boolean;
+  bienvenida_texto: string;
+  bienvenida_video_url: string | null;
+  modulo_combates: boolean;
   mensaje_lunes: string;
   pin_dueno: string;
   color_primario: string | null;
@@ -66,7 +74,7 @@ export interface MiembroRow {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CODIGO = /^[a-z0-9]{6,12}$/i;
+const CODIGO = /^(?:[a-z0-9]{6,12}|#?EYX-[a-z0-9]{3,12})$/i;
 const fallo = (error: string): Fallo => ({ ok: false, error });
 const SESION: Fallo = { ok: false, error: "Tu sesión expiró. Vuelve a ingresar.", sesion: true };
 
@@ -130,8 +138,14 @@ function localVista(l: NegocioRow): LocalVista {
     meta_sellos: l.meta_sellos,
     dias_expiracion_ciclo: l.dias_expiracion_ciclo,
     requiere_mensualidad: l.requiere_mensualidad,
-    combates_habilitados: l.combates_habilitados ?? false,
-    bienvenida_habilitada: l.bienvenida_habilitada ?? true,
+    combates_habilitados: l.modulo_combates ?? l.combates_habilitados ?? false,
+    bienvenida_habilitada: l.bienvenida_activa ?? l.bienvenida_habilitada ?? false,
+    modulo_combates: l.modulo_combates ?? l.combates_habilitados ?? false,
+    bienvenida_activa: l.bienvenida_activa ?? l.bienvenida_habilitada ?? false,
+    bienvenida_texto: l.bienvenida_texto ?? "",
+    bienvenida_video_url: l.bienvenida_video_url ?? null,
+    dias_sellos_tipo: l.dias_sellos_tipo ?? null,
+    dias_sellos_detalle: l.dias_sellos_detalle ?? null,
     mensaje_lunes: l.mensaje_lunes,
     color_primario: l.color_primario,
   };
@@ -188,7 +202,7 @@ export async function obtenerPase(id: string) {
   }
 
   let bienvenidaPendiente = false;
-  if (l.bienvenida_habilitada && !cliente.bienvenida_vista) {
+  if ((l.bienvenida_activa ?? l.bienvenida_habilitada ?? false) && !cliente.bienvenida_vista) {
     const { data: confirmada, error: errorBienvenida } = await supabaseExterno()
       .from("miembros")
       .update({ bienvenida_vista: true })
@@ -212,7 +226,7 @@ export async function obtenerPase(id: string) {
   const avisos: AvisoVista[] = [];
   const primerNombre = vista.nombre.split(" ")[0] ?? vista.nombre;
   if (bienvenidaPendiente) {
-    avisos.push({ id: "auto-bienvenida", tipo: "bienvenida", texto: `¡Bienvenido a ${l.nombre}, ${primerNombre}! Este es tu pase personal de asistencia y beneficios.`, fecha: hoy });
+    avisos.push({ id: "auto-bienvenida", tipo: "bienvenida", texto: l.bienvenida_texto?.trim() || `¡Bienvenido a ${l.nombre}, ${primerNombre}! Este es tu pase personal de asistencia y beneficios.`, fecha: hoy });
   }
   if (vista.cumple_hoy) {
     avisos.push({ id: "auto-cumple", tipo: "cumpleanos", texto: `¡Feliz cumpleaños, ${primerNombre}! Todo el equipo de ${l.nombre} te desea un gran día.`, fecha: hoy });
@@ -225,6 +239,9 @@ export async function obtenerPase(id: string) {
   }
   if (l.mensaje_lunes.trim()) avisos.push({ id: "auto-lunes", tipo: "motivacion", texto: l.mensaje_lunes, fecha: hoy });
   for (const a of (guardados ?? []) as { id: string; tipo: string; texto: string; created_at: string }[]) {
+    if (!l.requiere_mensualidad && a.tipo === "vencimiento") continue;
+    if (!(l.modulo_combates ?? l.combates_habilitados) && ["combate", "evento"].includes(a.tipo)) continue;
+    if (!(l.bienvenida_activa ?? l.bienvenida_habilitada) && a.tipo === "bienvenida") continue;
     avisos.push({ id: a.id, tipo: a.tipo, texto: a.texto, fecha: a.created_at.slice(0, 10) });
   }
 
@@ -317,6 +334,7 @@ const MOTIVOS: Record<Extract<ResultadoRegla, { ok: false }>["motivo"], string> 
   tarjeta_completa: "La tarjeta ya está completa: canjea el beneficio primero",
   tarjeta_incompleta: "Aún faltan sellos para canjear",
   sello_semanal: "Este alumno ya tiene su sello de esta semana (máximo 1 por semana)",
+  dia_no_permitido: "Hoy no es un día habilitado para entregar sellos",
 };
 
 async function aviso(l: NegocioRow, clienteId: string, tipo: string, texto: string): Promise<string | null> {
@@ -337,6 +355,7 @@ async function actualizarMiembro(id: string, cambios: object): Promise<string | 
 export async function registrarPago(token: string, clienteId: string): Promise<Res> {
   const x = await contexto(token, clienteId);
   if ("ok" in x) return x;
+  if (!x.l.requiere_mensualidad) return fallo("Este local no requiere mensualidad");
   const vence = vencimientoTrasPago(x.c.fecha_vencimiento_plan, hoyChile());
   const errorPago = await actualizarMiembro(x.c.id, { fecha_vencimiento_plan: vence, estado_plan: "activo" });
   if (errorPago) return fallo(errorPago);
@@ -347,6 +366,7 @@ export async function registrarPago(token: string, clienteId: string): Promise<R
 export async function marcarVencido(token: string, clienteId: string): Promise<Res> {
   const x = await contexto(token, clienteId);
   if ("ok" in x) return x;
+  if (!x.l.requiere_mensualidad) return fallo("Este local no requiere mensualidad");
   const errorPausa = await actualizarMiembro(x.c.id, { estado_plan: "vencido" });
   if (errorPausa) return fallo(errorPausa);
   const errorHistorial = await historial(x.l, x.c.id, "pausa", "Plan marcado como vencido o pausado");
@@ -364,7 +384,7 @@ async function aplicar(
   const x = await contexto(token, clienteId);
   if ("ok" in x) return x;
   const r = regla(x.l, x.c, hoyChile());
-  if (!r.ok) return fallo(MOTIVOS[r.motivo]);
+  if (!r.ok) return fallo(r.motivo === "dia_no_permitido" ? `${MOTIVOS[r.motivo]}: ${resumenDiasSellos(x.l)}` : MOTIVOS[r.motivo]);
   const errorCambio = await actualizarMiembro(x.c.id, r.cambios);
   if (errorCambio) return fallo(errorCambio);
   const errorHistorial = await historial(x.l, x.c.id, operacion.tipo, operacion.detalle);
@@ -391,7 +411,7 @@ export interface NuevoAlumno {
 function nuevoCodigoCorto(): string {
   const bytes = new Uint8Array(5);
   crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => (b % 36).toString(36)).join("").toUpperCase().padStart(6, "0").slice(0, 8);
+  return `EYX-${Array.from(bytes, (b) => (b % 36).toString(36)).join("").toUpperCase()}`;
 }
 
 export async function nuevoAlumno(token: string, d: NuevoAlumno): Promise<Res<{ id: string }>> {
@@ -481,6 +501,12 @@ export interface LocalCampos {
   requiere_mensualidad: boolean;
   combates_habilitados: boolean;
   bienvenida_habilitada: boolean;
+  dias_sellos_tipo: DiasSellosTipo | null;
+  dias_sellos_detalle: string | null;
+  bienvenida_activa: boolean;
+  bienvenida_texto: string;
+  bienvenida_video_url: string | null;
+  modulo_combates: boolean;
   pin_dueno: string;
   color_primario: string | null;
 }
