@@ -4,6 +4,7 @@ import {
   aplicarCanje,
   calcularEstadoPlan,
   cicloExpirado,
+  diaSelloPermitido,
   vencimientoTrasPago,
   type ClienteReglas,
   type LocalReglas,
@@ -53,6 +54,32 @@ describe("pago", () => {
 });
 
 describe("sellos", () => {
+  it.each([
+    ["lunes_viernes", "2026-12-07", true], ["lunes_viernes", "2026-12-13", false],
+    ["lunes_miercoles", "2026-12-09", true], ["lunes_miercoles", "2026-12-10", false],
+    ["martes_viernes", "2026-12-07", false], ["martes_viernes", "2026-12-08", true],
+    ["solo_viernes", "2026-12-11", true], ["solo_viernes", "2026-12-10", false],
+    ["solo_martes", "2026-12-08", true], ["solo_martes", "2026-12-09", false],
+    ["solo_jueves", "2026-12-10", true], ["solo_jueves", "2026-12-11", false],
+  ] as const)("%s en %s permite=%s", (tipo, fecha, permitido) => {
+    expect(diaSelloPermitido({ dias_sellos_tipo: tipo }, fecha)).toBe(permitido);
+  });
+  it("aplica los días personalizados exactos", () => {
+    const local = { ...cafe, dias_sellos_tipo: "personalizado" as const, dias_sellos_detalle: JSON.stringify({ dias: [2, 6], etiqueta: "Dos turnos" }) };
+    expect(diaSelloPermitido(local, "2026-12-08")).toBe(true);
+    expect(diaSelloPermitido(local, "2026-12-07")).toBe(false);
+    expect(aplicarAsistencia(local, base, hoy)).toEqual({ ok: false, motivo: "dia_no_permitido" });
+  });
+  it("no interpreta una regla de texto como días automáticos", () => {
+    expect(diaSelloPermitido({ dias_sellos_tipo: "personalizado", dias_sellos_detalle: JSON.stringify({ dias: [], etiqueta: "Solo con compra" }) }, hoy)).toBe(true);
+  });
+  it("conserva los días de locales anteriores sin configuración", () => {
+    expect(diaSelloPermitido(cafe, "2026-12-13")).toBe(true);
+  });
+  it("sin mensualidad permite sellos y canjes aunque la ficha antigua esté vencida", () => {
+    expect(aplicarAsistencia(cafe, { ...base, estado_plan: "vencido" }, hoy).ok).toBe(true);
+    expect(aplicarCanje(cafe, { ...base, estado_plan: "vencido", sellos_actuales: 6 }, hoy).ok).toBe(true);
+  });
   it("bloquea la suma de sellos con plan vencido", () => {
     expect(aplicarAsistencia(dojo, { ...base, fecha_vencimiento_plan: "2026-12-01" }, hoy)).toEqual({ ok: false, motivo: "vencido" });
   });

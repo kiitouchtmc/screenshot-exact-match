@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { guardarMisDatos } from "@/lib/dojo.functions";
 import { paseQuery } from "@/lib/dojo.queries";
-import { DISCIPLINAS, formatoFecha, type AvisoVista, type ClienteVista, type LocalVista } from "@/lib/reglas";
+import { DISCIPLINAS, resumenDiasSellos, formatoFecha, type AvisoVista, type ClienteVista, type LocalVista } from "@/lib/reglas";
 
 export const Route = createFileRoute("/pase/$id")({
   loader: async ({ context, params }) => {
@@ -85,9 +85,15 @@ function PasePage() {
       <main className="mx-auto grid max-w-5xl gap-5 px-4 py-5 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-5">
           <TarjetaPase local={local} cliente={cliente} />
+          <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{resumenDiasSellos(local)} · 1 sello por semana / 4 al mes</p>
           <Progreso cliente={cliente} meta={local.meta_sellos} />
         </div>
         <div className="space-y-5">
+          {local.bienvenida_activa && (local.bienvenida_texto || local.bienvenida_video_url) && <section className="space-y-3 rounded-2xl border border-border bg-card p-5">
+            <h2 className="text-2xl font-bold text-gold">Bienvenida</h2>
+            {local.bienvenida_texto && <p className="whitespace-pre-wrap">{local.bienvenida_texto}</p>}
+            {local.bienvenida_video_url && <Button asChild variant="outline" className="min-h-12"><a href={local.bienvenida_video_url} target="_blank" rel="noopener noreferrer">Ver video de bienvenida</a></Button>}
+          </section>}
           <Avisos avisos={avisos} nombreLocal={local.nombre} />
           <MisDatos cliente={cliente} esDojo={local.rubro === "dojo"} />
         </div>

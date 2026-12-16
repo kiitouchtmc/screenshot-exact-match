@@ -24,7 +24,7 @@ import {
   registrarPago,
   sumarSello,
 } from "@/lib/dojo.functions";
-import { BENEFICIOS, DIAS_ABANDONO, DISCIPLINAS, diasEntre, formatoFecha, type ClienteVista, type EstadoPlan, type LocalVista, type Res } from "@/lib/reglas";
+import { BENEFICIOS, diaSelloPermitido, resumenDiasSellos, DIAS_ABANDONO, hoyChile, DISCIPLINAS, diasEntre, formatoFecha, type ClienteVista, type EstadoPlan, type LocalVista, type Res } from "@/lib/reglas";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/recepcion")({
@@ -148,7 +148,7 @@ function Panel({ token, salir }: { token: string; salir: () => void }) {
         <Tabs defaultValue="alumnos">
           <TabsList className="grid h-auto w-full grid-cols-3 gap-1 p-1">
             {[
-              ["alumnos", "Alumnos y Pagos"],
+              ["alumnos", local.requiere_mensualidad ? "Alumnos y Pagos" : "Alumnos"],
               ["sellos", "Sellos y Credencial"],
               ["avisos", "Mensajes y Avisos"],
             ].map(([v, t]) => (
@@ -240,7 +240,7 @@ function AlumnosPagos({ token, local, clientes, hoy, cupos, run, ocupado }: Prop
   const pagar = useServerFn(registrarPago);
   const pausar = useServerFn(marcarVencido);
 
-  const lista = clientes.filter((c) => coincide(c, q) && (filtro === "todos" || c.estado === filtro));
+  const lista = clientes.filter((c) => coincide(c, q) && (!local.requiere_mensualidad || filtro === "todos" || c.estado === filtro));
   const ficha = clientes.find((c) => c.id === fichaId) ?? null;
   const lleno = clientes.length >= cupos;
 
@@ -305,7 +305,7 @@ function AlumnosPagos({ token, local, clientes, hoy, cupos, run, ocupado }: Prop
                 <Campo t="Inicio" v={formatoFecha(ficha.fecha_inicio)} />
                 <Campo t="Beneficios canjeados" v={String(ficha.recompensas_canjeadas)} />
                 <Campo t="Código del pase" v={ficha.codigo_corto ?? "Pendiente"} />
-                <Campo t="Bienvenida" v={ficha.bienvenida_vista ? "Vista" : "Pendiente"} />
+                {local.bienvenida_activa && <Campo t="Bienvenida" v={ficha.bienvenida_vista ? "Vista" : "Pendiente"} />}
                 <div className="col-span-2">
                   <Campo t="Meta o nota personal" v={ficha.meta_personal || "—"} />
                 </div>
@@ -326,7 +326,7 @@ function AlumnosPagos({ token, local, clientes, hoy, cupos, run, ocupado }: Prop
                   variant="outline"
                   className="h-12 text-base"
                   onClick={async () => {
-                    await navigator.clipboard.writeText(`${window.location.origin}/pase/${ficha.codigo_corto ?? ficha.id}`);
+                    await navigator.clipboard.writeText(`${window.location.origin}/pase/${encodeURIComponent(ficha.codigo_corto ?? ficha.id)}`);
                     toast.success("Enlace del Pase de Alumno copiado");
                   }}
                 >
@@ -426,6 +426,7 @@ function SellosCredencial({ token, local, clientes, run, ocupado }: PropsTab) {
   const c = clientes.find((x) => x.id === id) ?? null;
   const lista = clientes.filter((x) => coincide(x, q));
   const completa = !!c && c.sellos_actuales >= local.meta_sellos;
+  const diaPermitido = diaSelloPermitido(local, hoyChile());
 
   return (
     <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
@@ -453,7 +454,7 @@ function SellosCredencial({ token, local, clientes, run, ocupado }: PropsTab) {
               {local.requiere_mensualidad && <EstadoBadge estado={c.estado} />}
             </div>
 
-            {c.estado === "vencido" ? (
+            {local.requiere_mensualidad && c.estado === "vencido" ? (
               <div role="alert" className="flex gap-3 rounded-xl bg-destructive p-4 text-destructive-foreground">
                 <AlertTriangle className="mt-0.5 size-6 shrink-0" />
                 <p className="text-lg font-bold leading-snug">Plan vencido — Regularizar pago para continuar entrenando</p>
@@ -466,9 +467,11 @@ function SellosCredencial({ token, local, clientes, run, ocupado }: PropsTab) {
                   </p>
                   <Sellos actuales={c.sellos_actuales} meta={local.meta_sellos} logo={local.logo_url} />
                 </div>
-                <Button size="lg" className={cn("h-16 w-full text-xl font-bold", VERDE)} disabled={ocupado || completa || c.sello_semana} onClick={() => run(sellar({ data: { token, clienteId: c.id } }), "Sello sumado")}>
+                <Button size="lg" className={cn("h-16 w-full text-xl font-bold", VERDE)} disabled={ocupado || completa || c.sello_semana || !diaPermitido} onClick={() => run(sellar({ data: { token, clienteId: c.id } }), "Sello sumado")}>
                   <Stamp className="size-6" /> +1 Sello / Asistencia
                 </Button>
+                <p className="text-sm text-muted-foreground">{resumenDiasSellos(local)} · 1 sello por semana / 4 al mes</p>
+                {!diaPermitido && <p role="status" className="text-sm text-warning">Hoy no se entregan sellos según la configuración del local.</p>}
                 {completa && <p className="text-sm font-medium">Tarjeta completa: canjea el beneficio para volver a empezar.</p>}
 
                 {c.sello_semana && !completa && <p className="text-sm font-medium">Ya tiene su sello de esta semana. Podrá sumar otro desde el lunes (máximo 1 por semana).</p>}
@@ -513,7 +516,7 @@ function MensajesAvisos({ token, local, clientes, hoy, run, ocupado }: PropsTab 
     return [
       {
         clave: "vencimiento",
-        titulo: "Por vencer (3 a 5 días antes)",
+        titulo: "Por vencer (desde 5 días antes)",
         icono: <AlertTriangle className="size-5" />,
         boton: "Activar aviso",
         lista: clientes.filter((c) => c.estado === "por_vencer"),
@@ -550,8 +553,8 @@ function MensajesAvisos({ token, local, clientes, hoy, run, ocupado }: PropsTab 
         detalle: (c: ClienteVista) => `Comenzó el ${formatoFecha(c.fecha_inicio)}`,
         texto: (c: ClienteVista) => `¡Bienvenido a ${local.nombre}, ${primer(c)}! Tu primer mes es el más importante: ven seguido y completa tu tarjeta.`,
       },
-    ];
-  }, [clientes, hoy, local.nombre]);
+    ].filter((g) => (g.clave !== "vencimiento" || local.requiere_mensualidad) && (g.clave !== "bienvenida" || local.bienvenida_activa));
+  }, [clientes, hoy, local.nombre, local.requiere_mensualidad, local.bienvenida_activa]);
 
   return (
     <div className="grid gap-5 lg:grid-cols-2 lg:items-start">

@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Emblema, EstadoBadge, PantallaCentral } from "@/components/dojo";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAcciones } from "@/hooks/use-acciones";
@@ -24,7 +26,7 @@ import {
 } from "@/lib/dojo.functions";
 import type { EventoVista, LocalAdmin } from "@/lib/dojo.server";
 import { DIAS_EXPIRACION,
-  DIAS_REINICIO_DEFECTO, METAS_SELLOS, RUBROS, formatoFecha, type ClienteVista, type Res } from "@/lib/reglas";
+  DIAS_REINICIO_DEFECTO, DIAS_SELLOS, DIAS_SELLOS_LABEL, DIAS_SEMANA, detalleDiasSellos, type DiasSellosTipo, METAS_SELLOS, RUBROS, formatoFecha, type ClienteVista, type Res } from "@/lib/reglas";
 
 export const Route = createFileRoute("/admin-master")({
   head: () => ({
@@ -222,7 +224,12 @@ function LocalDialog({ local, token, cerrar, run, ocupado }: { local: LocalAdmin
     dias_expiracion_ciclo: local ? (local.dias_expiracion_ciclo ? String(local.dias_expiracion_ciclo) : "") : String(DIAS_REINICIO_DEFECTO),
     requiere_mensualidad: local?.requiere_mensualidad ?? true,
     combates_habilitados: local?.combates_habilitados ?? false,
-    bienvenida_habilitada: local?.bienvenida_habilitada ?? true,
+    bienvenida_habilitada: local?.bienvenida_activa ?? false,
+    bienvenida_texto: local?.bienvenida_texto ?? "",
+    bienvenida_video_url: local?.bienvenida_video_url ?? "",
+    dias_sellos_tipo: local?.dias_sellos_tipo ?? "lunes_viernes",
+    dias_personalizados: detalleDiasSellos(local?.dias_sellos_detalle).dias,
+    etiqueta_dias: detalleDiasSellos(local?.dias_sellos_detalle).etiqueta,
     pin_dueno: local?.pin_dueno ?? "",
     color_primario: local?.color_primario ?? "",
   });
@@ -249,6 +256,12 @@ function LocalDialog({ local, token, cerrar, run, ocupado }: { local: LocalAdmin
               requiere_mensualidad: f.requiere_mensualidad,
               combates_habilitados: f.combates_habilitados,
               bienvenida_habilitada: f.bienvenida_habilitada,
+              bienvenida_activa: f.bienvenida_habilitada,
+              bienvenida_texto: f.bienvenida_texto,
+              bienvenida_video_url: f.bienvenida_video_url.trim() || null,
+              modulo_combates: f.combates_habilitados,
+              dias_sellos_tipo: f.dias_sellos_tipo as DiasSellosTipo,
+              dias_sellos_detalle: f.dias_sellos_tipo === "personalizado" ? JSON.stringify({ dias: f.dias_personalizados, etiqueta: f.etiqueta_dias.trim() }) : null,
               pin_dueno: f.pin_dueno,
               color_primario: f.color_primario || null,
             };
@@ -303,28 +316,51 @@ function LocalDialog({ local, token, cerrar, run, ocupado }: { local: LocalAdmin
                 ))}
               </select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="l-mens">Mensualidad</Label>
-              <select id="l-mens" className={SELECT} value={f.requiere_mensualidad ? "si" : "no"} onChange={(e) => setF((p) => ({ ...p, requiere_mensualidad: e.target.value === "si" }))}>
-                <option value="si">Exige mensualidad</option>
-                <option value="no">Sin mensualidad</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="l-combates">Combates y eventos</Label>
-              <select id="l-combates" className={SELECT} value={f.combates_habilitados ? "si" : "no"} onChange={(e) => setF((p) => ({ ...p, combates_habilitados: e.target.value === "si" }))}>
-                <option value="no">Desactivados</option>
-                <option value="si">Activados</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="l-bienvenida">Bienvenida</Label>
-              <select id="l-bienvenida" className={SELECT} value={f.bienvenida_habilitada ? "si" : "no"} onChange={(e) => setF((p) => ({ ...p, bienvenida_habilitada: e.target.value === "si" }))}>
-                <option value="si">Mostrar en el primer pase</option>
-                <option value="no">Desactivada</option>
-              </select>
-            </div>
           </div>
+          <fieldset className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4">
+            <legend className="px-2 text-lg font-bold text-gold">Días de sellos</legend>
+            <p className="text-sm text-muted-foreground">1 sello por semana / 4 sellos al mes. La semana va de lunes a domingo.</p>
+            <Label htmlFor="l-dias-sellos">Días habilitados</Label>
+            <select id="l-dias-sellos" className={SELECT} value={f.dias_sellos_tipo} onChange={set("dias_sellos_tipo")}>
+              {DIAS_SELLOS.map((tipo) => <option key={tipo} value={tipo}>{DIAS_SELLOS_LABEL[tipo]}</option>)}
+            </select>
+            {f.dias_sellos_tipo === "personalizado" && <>
+              <div className="grid grid-cols-2 gap-2">
+                {[1, 2, 3, 4, 5, 6, 0].map((dia) => <label key={dia} className="flex min-h-11 items-center gap-2 rounded-lg border border-border px-3">
+                  <input type="checkbox" checked={f.dias_personalizados.includes(dia)} onChange={(e) => setF((p) => ({ ...p, dias_personalizados: e.target.checked ? [...p.dias_personalizados, dia] : p.dias_personalizados.filter((d) => d !== dia) }))} />
+                  {DIAS_SEMANA[dia]}
+                </label>)}
+              </div>
+              <Label htmlFor="l-regla-dias">Regla o etiqueta personalizada</Label>
+              <Input id="l-regla-dias" value={f.etiqueta_dias} onChange={set("etiqueta_dias")} maxLength={300} required={f.dias_personalizados.length === 0} />
+              <p className="text-xs text-muted-foreground">Los días marcados se aplican automáticamente. Si solo escribes una regla, recepción debe comprobarla al entregar el sello.</p>
+            </>}
+          </fieldset>
+          <div className="space-y-4 rounded-xl border border-border p-4">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="l-mens">Requiere mensualidad / vencimiento de plan</Label>
+              <Switch id="l-mens" checked={f.requiere_mensualidad} onCheckedChange={(v) => setF((p) => ({ ...p, requiere_mensualidad: v }))} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="l-combates">Módulo de combates/veladas</Label>
+              <Switch id="l-combates" checked={f.combates_habilitados} onCheckedChange={(v) => setF((p) => ({ ...p, combates_habilitados: v }))} />
+            </div>
+            <p className="text-xs text-muted-foreground">Al desactivarlos se ocultan sus opciones en recepción y en el pase, sin borrar el historial.</p>
+          </div>
+          <fieldset className="grid gap-3 rounded-xl border border-border p-4">
+            <legend className="px-2 text-lg font-bold text-gold">Bienvenida</legend>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="l-bienvenida">Activar bienvenida</Label>
+              <Switch id="l-bienvenida" checked={f.bienvenida_habilitada} onCheckedChange={(v) => setF((p) => ({ ...p, bienvenida_habilitada: v }))} />
+            </div>
+            {f.bienvenida_habilitada && <>
+              <Label htmlFor="l-bienvenida-texto">Texto de bienvenida</Label>
+              <Textarea id="l-bienvenida-texto" value={f.bienvenida_texto} onChange={(e) => setF((p) => ({ ...p, bienvenida_texto: e.target.value }))} maxLength={1000} />
+              <Label htmlFor="l-bienvenida-video">Enlace del video de bienvenida</Label>
+              <Input id="l-bienvenida-video" type="url" value={f.bienvenida_video_url} onChange={set("bienvenida_video_url")} maxLength={500} placeholder="https://…" />
+              <p className="text-xs text-muted-foreground">Usa un enlace HTTPS al video. Se abre solo cuando el alumno lo elige.</p>
+            </>}
+          </fieldset>
           <Button type="submit" size="lg" className="h-14 text-lg font-bold" disabled={ocupado}>
             Guardar local
           </Button>

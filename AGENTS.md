@@ -36,3 +36,6 @@ use the editor.
 - Business rules (plan status, stamps, cycle reset, payment, streaks) are pure functions in `src/lib/reglas.ts`, tested in `src/test/reglas.test.ts`; server code calls them rather than re-deriving. Dates are `YYYY-MM-DD` strings in America/Santiago.
 - Server functions return `Res` unions (`{ok:true,...}` | `{ok:false,error,sesion?}`) instead of throwing, so the UI can show the message and log out on expired sessions.
 - `/pase`, `/recepcion` and `/admin-master` must not link to each other, except admin → recepción. UI copy is Spanish.
+- Store configurable stamp days as `dias_sellos_tipo` and JSON text `dias_sellos_detalle` on the existing business row; enforce exact weekdays in the shared stamp rules, but display text-only custom rules for manual verification. Why: one weekly stamp must respect the creator's schedule without guessing prose.
+- `bienvenida_activa` and `modulo_combates` are the canonical module switches; preserve legacy switches for compatibility and mirror them on saves. Why: old records and clients keep working while all views honor the current configuration.
+- External schema scripts live under `sql/` and must never be applied to the attached Cloud database. Why: the owner explicitly confirmed `negocios` and `miembros` in their external project.
