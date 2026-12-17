@@ -3,6 +3,9 @@
 import { supabaseExterno } from "./supabase-externo";
 import {
   aplicarAsistencia,
+  camposAutorregistro,
+  bienvenidaDisponible,
+  type MovimientoPase,
   aplicarCanje,
   selloEstaSemana,
   calcularEstadoPlan,
@@ -196,22 +199,10 @@ export async function obtenerPase(id: string) {
   let cliente = c;
   if (cicloExpirado(l, c, hoy)) {
     const cambios = { sellos_actuales: 0, fecha_inicio_ciclo_sellos: null };
-    const { error: errorReinicio } = await supabaseExterno().from("miembros").update(cambios).eq("id", c.id).select("id");
+    const { data: reiniciado, error: errorReinicio } = await supabaseExterno().from("miembros").update(cambios).eq("id", c.id).select("id");
+    if (!reiniciado?.length && !errorReinicio) throw new Error("No se confirmó el reinicio de sellos");
     if (errorReinicio) throw new Error(textoError("miembros", errorReinicio));
     cliente = { ...c, ...cambios };
-  }
-
-  let bienvenidaPendiente = false;
-  if ((l.bienvenida_activa ?? l.bienvenida_habilitada ?? false) && !cliente.bienvenida_vista) {
-    const { data: confirmada, error: errorBienvenida } = await supabaseExterno()
-      .from("miembros")
-      .update({ bienvenida_vista: true })
-      .eq("id", cliente.id)
-      .select("id");
-    if (errorBienvenida) throw new Error(textoError("miembros", errorBienvenida));
-    if (!confirmada?.length) throw new Error("Supabase · miembros: no se confirmó el guardado de bienvenida_vista.");
-    bienvenidaPendiente = true;
-    cliente = { ...cliente, bienvenida_vista: true };
   }
 
   const vista = clienteVista(cliente, l, hoy);
@@ -225,7 +216,7 @@ export async function obtenerPase(id: string) {
 
   const avisos: AvisoVista[] = [];
   const primerNombre = vista.nombre.split(" ")[0] ?? vista.nombre;
-  if (bienvenidaPendiente) {
+  if (bienvenidaDisponible(localVista(l)) && !cliente.bienvenida_vista) {
     avisos.push({ id: "auto-bienvenida", tipo: "bienvenida", texto: l.bienvenida_texto?.trim() || `¡Bienvenido a ${l.nombre}, ${primerNombre}! Este es tu pase personal de asistencia y beneficios.`, fecha: hoy });
   }
   if (vista.cumple_hoy) {
@@ -245,7 +236,12 @@ export async function obtenerPase(id: string) {
     avisos.push({ id: a.id, tipo: a.tipo, texto: a.texto, fecha: a.created_at.slice(0, 10) });
   }
 
-  return { local: localVista(l), cliente: vista, avisos };
+  const { data: movimientos, error: errorMovimientos } = await supabaseExterno().from("registros")
+    .select("id, tipo, detalle, created_at").eq("cliente_id", cliente.id).eq("local_id", l.id)
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(10);
+  if (errorMovimientos) throw new Error(textoError("registros", errorMovimientos));
+  const historial: MovimientoPase[] = (movimientos ?? []).map((m: { id: string; tipo: string; detalle: string; created_at: string }) => ({ id: m.id, tipo: m.tipo, detalle: m.detalle, fecha: m.created_at }));
+  return { local: localVista(l), cliente: vista, avisos, historial };
 }
 
 export interface MisDatos {
@@ -254,6 +250,47 @@ export interface MisDatos {
   fecha_nacimiento: string | null;
   disciplina_o_nota: string;
   meta_personal: string;
+}
+
+/** Solo identidad pública del local: nunca alumnos, PIN ni historial. */
+export async function localRegistro(slug: string): Promise<Res<{ local: Pick<LocalVista, "id" | "nombre" | "slug" | "logo_url" | "rubro" | "requiere_mensualidad"> }>> {
+  const { data, error } = await supabaseExterno().from("negocios").select("id, nombre, slug, logo_url, rubro, requiere_mensualidad").eq("slug", slug).maybeSingle();
+  if (error) return falloError("negocios", error);
+  if (!data) return fallo("No encontramos ese local. Revisa el enlace entregado por recepción.");
+  return { ok: true, local: data };
+}
+
+export async function crearMiPase(slug: string, datos: MisDatos): Promise<Res<{ id: string }>> {
+  const r = await localRegistro(slug);
+  if (!r.ok) return r;
+  const { local } = r;
+  const { count, error: errorCupos } = await supabaseExterno().from("miembros").select("id", { count: "exact", head: true }).eq("local_id", local.id);
+  if (errorCupos) return falloError("miembros", errorCupos);
+  if ((count ?? 0) >= MAX_CLIENTES_POR_LOCAL) return fallo("Este local no tiene cupos disponibles. Consulta en recepción.");
+  // Lista explícita: ni el navegador ni un llamador externo pueden fijar sellos o pagos.
+  const { data, error } = await supabaseExterno().from("miembros").insert({
+    local_id: local.id, nombre: datos.nombre, telefono: datos.telefono, fecha_nacimiento: datos.fecha_nacimiento,
+    disciplina_o_nota: datos.disciplina_o_nota, meta_personal: datos.meta_personal,
+    ...camposAutorregistro(local.requiere_mensualidad, hoyChile()), codigo_corto: nuevoCodigoCorto(),
+  }).select("id").single();
+  if (error || !data) return falloError("miembros", error);
+  return { ok: true, id: data.id };
+}
+
+export async function confirmarBienvenida(id: string): Promise<Res> {
+  if (!UUID.test(id)) return fallo("Pase no encontrado");
+  const { data, error } = await supabaseExterno().from("miembros").update({ bienvenida_vista: true }).eq("id", id).select("id");
+  if (error || !data?.length) return falloError("miembros", error);
+  return { ok: true };
+}
+
+/** Adaptador listo para conectar: no llama ni envía datos a WalletWallet sin conexión autorizada. */
+export async function prepararWallet(id: string): Promise<Res<{ modo: "alternativa" }>> {
+  if (!UUID.test(id)) return fallo("Pase no encontrado");
+  const { data, error } = await supabaseExterno().from("miembros").select("id").eq("id", id).maybeSingle();
+  if (error) return falloError("miembros", error);
+  if (!data) return fallo("Pase no encontrado");
+  return { ok: true, modo: "alternativa" };
 }
 
 /** El alumno solo puede cambiar estos cinco campos de su propia ficha. */

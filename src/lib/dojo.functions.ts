@@ -10,6 +10,23 @@ const token = z.string().min(10).max(600);
 const conCliente = z.object({ token, clienteId: z.string().uuid() });
 
 // ---- Alumno ----
+export const getLocalRegistro = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ slug: texto(40).min(2).regex(/^[a-z0-9-]+$/) }).parse(d))
+  .handler(({ data }) => dojo.localRegistro(data.slug));
+
+export const crearMiPase = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ slug: texto(40).min(2).regex(/^[a-z0-9-]+$/), nombre: texto(80).min(2), telefono: texto(30),
+    fecha_nacimiento: fechaOpcional, disciplina_o_nota: texto(80), meta_personal: texto(300) }).parse(d))
+  .handler(({ data: { slug, ...datos } }) => dojo.crearMiPase(slug, datos));
+
+export const confirmarBienvenida = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(({ data }) => dojo.confirmarBienvenida(data.id));
+
+export const prepararWallet = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(({ data }) => dojo.prepararWallet(data.id));
+
 export const getPase = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ id: z.string().max(60) }).parse(d))
   .handler(({ data }) => dojo.obtenerPase(data.id));

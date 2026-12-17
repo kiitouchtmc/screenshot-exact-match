@@ -95,6 +95,16 @@ export function hoyChile(ahora: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(ahora);
 }
 
+/** Un autorregistro nunca activa el plan ni entrega sellos. */
+export function camposAutorregistro(requiereMensualidad: boolean, hoy: string) {
+  return { fecha_inicio: hoy, estado_plan: requiereMensualidad ? "vencido" : "activo", fecha_vencimiento_plan: null,
+    bienvenida_vista: false, sellos_actuales: 0, recompensas_canjeadas: 0, ultima_asistencia: null };
+}
+
+export function bienvenidaDisponible(local: Pick<LocalVista, "bienvenida_activa" | "bienvenida_texto">): boolean {
+  return local.bienvenida_activa || !!local.bienvenida_texto.trim();
+}
+
 export function esCumpleanos(fechaNacimiento: string | null, hoy: string): boolean {
   return !!fechaNacimiento && fechaNacimiento.slice(5) === hoy.slice(5);
 }
@@ -243,6 +253,13 @@ export interface AvisoVista {
   id: string;
   tipo: string;
   texto: string;
+  fecha: string;
+}
+
+export interface MovimientoPase {
+  id: string;
+  tipo: string;
+  detalle: string;
   fecha: string;
 }
 
